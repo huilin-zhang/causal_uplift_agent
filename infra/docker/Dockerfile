@@ -17,7 +17,8 @@ COPY app ./app
 COPY pipelines ./pipelines
 COPY scripts ./scripts
 COPY configs ./configs
-COPY docs/knowledge ./docs/knowledge
+COPY docs ./docs
+COPY .streamlit ./.streamlit
 RUN pip install --no-cache-dir --no-deps -e .
 
 EXPOSE 8000 8501

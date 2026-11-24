@@ -9,7 +9,7 @@ paths:
   database: artifacts/uplift.db
   report: artifacts/reports/latest_run.json
   model: artifacts/models/uplift_scorer.joblib
-  knowledge: docs/knowledge
+  knowledge: docs/tech knowledge
 
 benchmark:
   split: [0.5, 0.2, 0.3]        # train / validation / test

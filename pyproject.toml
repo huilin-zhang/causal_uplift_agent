@@ -27,13 +27,16 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-ui = ["streamlit>=1.40", "matplotlib>=3.8"]
+ui = ["streamlit>=1.65", "matplotlib>=3.8"]
 mlops = ["mlflow>=3.0"]
 llm = ["anthropic>=0.40"]
 dev = ["pytest>=8", "ruff>=0.6"]
 
 [tool.setuptools.packages.find]
 include = ["app*", "pipelines*", "scripts*"]
+
+[tool.setuptools.package-data]
+"app.ui" = ["*.css"]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]

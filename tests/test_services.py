@@ -3,7 +3,7 @@ import sqlite3
 import pandas as pd
 import pytest
 
-from app.core.config import ROOT
+from app.core.config import get_settings
 from app.data.store import Store
 from app.services.knowledge import KnowledgeBase
 from app.services.memory import MemoryService
@@ -40,7 +40,7 @@ def test_sql_template_runs(tmp_path):
 
 
 def test_knowledge_search_cites_source():
-    hits = KnowledgeBase(ROOT / "docs" / "knowledge").search("sample ratio mismatch chi-square")
+    hits = KnowledgeBase(get_settings()["paths"]["knowledge"]).search("sample ratio mismatch chi-square")
     assert hits and hits[0].source == "ab_test_checks.md"
 
 

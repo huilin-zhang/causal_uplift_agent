@@ -60,6 +60,8 @@ def get_settings() -> dict[str, Any]:
     for key, value in cfg["paths"].items():
         path = Path(value)
         cfg["paths"][key] = path if path.is_absolute() else ROOT / path
+    if cfg["paths"]["knowledge"] == ROOT / "docs" / "tech knowledge" and not cfg["paths"]["knowledge"].is_dir():
+        cfg["paths"]["knowledge"] = ROOT / "docs" / "knowledge"
     return cfg
 
 
