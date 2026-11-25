@@ -1,0 +1,54 @@
+experiment_id: coupon_order_rate_01
+name: Restaurant coupon order rate
+adapter: app.rounds.adapters.coupon:CouponSimulator
+plan: docs/experiment/01_coupon_orderRate/01_experiment_plan.md
+plan_version: v1.2-simulation
+seed: 20261124
+simulation: true
+first_users: 50000
+first_holdout_share: 0.05
+actions:
+  - {name: No coupon, probability: 0.25}
+  - {name: 5% coupon, probability: 0.25}
+  - {name: 15% coupon, probability: 0.25}
+  - {name: 25% coupon, probability: 0.25}
+primary: At least one qualifying completed restaurant order within 168 hours
+long_outcome: Qualifying completed restaurant orders per assigned user over 28 days
+primary_hours: 168
+long_hours: 672
+label_lag_hours: 24
+feature_version: coupon-features-v1
+features:
+  - account_days
+  - lifetime_orders
+  - order_recency_days
+  - orders_7d
+  - orders_28d
+  - subtotal_median_90d
+  - threshold_hit_share
+  - active_days_7d
+  - coupon_order_share_28d
+  - member
+cuped: orders_28d
+segments: [history_group, threshold_band, lifecycle, member]
+planning_baseline: 0.25
+planning_treatment_lift: 0.02
+coverage: 0.20
+budget_per_user: 1.00
+bootstrap_reps: 500
+min_arm_n: 100
+srm_alpha: 0.001
+max_smd: 0.10
+max_ood: 0.05
+max_psi: 0.20
+online:
+  users: 50000
+  minimum_lift: 0.002
+  harm_margin: 0.005
+  long_margin: 0.03
+  profit_margin: 0.04
+  max_delivery_failure: 0.05
+  operating_limits: {checkout_error: 0.02, cancel_or_refund: 0.03}
+  incumbent_action: 2
+  exploration_share: 0.10
+  holdout_share: 0.05

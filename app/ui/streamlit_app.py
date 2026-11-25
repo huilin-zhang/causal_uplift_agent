@@ -14,14 +14,14 @@ import streamlit as st
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from app.agents.graph import run_agent  # noqa: E402
-from app.agents.policy_agent import load_scores  # noqa: E402
-from app.agents.state import build_deps  # noqa: E402
-from app.causal.policy import policy_summary, rank_by_net_value, rank_by_risk  # noqa: E402
 from app.core.config import ROOT, get_settings  # noqa: E402
 from app.data.store import Store  # noqa: E402
+from app.rounds.evidence import verify  # noqa: E402
+from app.rounds.language import explain  # noqa: E402
+from app.rounds.runner import adapter_for, registry, release_root, run_round  # noqa: E402
 from app.ui.runs import (  # noqa: E402
     PHASES,
+    RECORD_STAGES,
     SHORT_STAGES,
     STAGE_HANDOFFS,
     STAGES,
@@ -29,20 +29,13 @@ from app.ui.runs import (  # noqa: E402
     Run,
     latest_review,
     library_runs,
-    load_report,
     save_plan,
     save_review,
 )
 
 st.set_page_config(page_title="Uplift System", layout="wide")
 settings = get_settings()
-reports = Path(settings["paths"]["artifacts"]) / "reports"
 docs = ROOT / "docs" / "experiment"
-
-
-@st.cache_resource
-def deps():
-    return build_deps(settings)
 
 
 @st.cache_resource
@@ -50,94 +43,23 @@ def run_store(path: Path) -> Store:
     return Store(path)
 
 
-def render_diagnostics(experiment: dict) -> None:
-    c = st.columns(3)
-    c[0].metric("Subscribers", f"{experiment['n']:,}")
-    c[1].metric("SRM p-value", f"{experiment['srm']['p_value']:.3f}", "pass" if experiment["srm"]["passed"] else "FAIL")
-    c[2].metric("Max |SMD|", f"{experiment['balance']['max_abs_smd']:.3f}", "pass" if experiment["balance"]["passed"] else "FAIL")
-    st.subheader("Covariate balance (SMD)")
-    st.bar_chart(pd.Series(experiment["balance"]["smd"], name="SMD"), alt="Standardized differences by covariate")
-
-
-def render_estimate(experiment: dict) -> None:
-    lin, dim = experiment["ate_lin"], experiment["ate_diff_in_means"]
-    st.metric("Churn reduction (Lin)", f"{100 * lin['estimate']:.2f} pp",
-              f"95% CI {100 * lin['ci_low']:.2f} to {100 * lin['ci_high']:.2f}", delta_color="off")
-    st.caption(
-        f"Difference in means: {100 * dim['estimate']:.2f} pp (95% CI {100 * dim['ci_low']:.2f} to "
-        f"{100 * dim['ci_high']:.2f}). Control churn {100 * dim['churn_control']:.2f}%, treated {100 * dim['churn_treat']:.2f}%."
-    )
-    obs = experiment["observational_check"]
-    st.subheader("Same customers, non-random assignment")
-    st.table(pd.DataFrame({
-        "estimate (pp)": [100 * obs["true_ate"], 100 * obs["naive_diff"], 100 * obs["ipw"], 100 * obs["aipw"]["estimate"]],
-    }, index=["true effect", "naive difference", "IPW", "AIPW"]).round(2), alt="Observational effect estimates")
-
-
-def render_benchmark(summary: dict, store: Store) -> None:
-    b = summary["benchmark"]
-    head = b["headline"]
-    rel = head["relative_gain_ratio_of_totals"]
-    st.markdown(
-        f"**{head['description']}** over {b['n_draws']} simulation draws: "
-        f"{100 * rel['estimate']:.1f}% more customers retained (95% CI {100 * rel['ci_low']:.1f}% to "
-        f"{100 * rel['ci_high']:.1f}%). Uplift ranking won in {100 * head['share_of_draws_uplift_wins']:.0f}% of draws."
-    )
-    obs_r = b["observed_readout_draw0"]["abs_gain_customers"]
-    st.caption(
-        f"An A/B readout on one test set could not confirm this: observed difference {obs_r['median']:.0f} customers "
-        f"(95% CI {obs_r['ci_low']:.0f} to {obs_r['ci_high']:.0f})."
-    )
-    st.dataframe(pd.DataFrame(b["table_mean"]).T.round(4), alt="Historical model benchmark")
-    curves = store.read_table("qini_curves") if "qini_curves" in store.tables() else None
-    if curves is not None:
-        metric = st.radio("Curve", ["gain_true", "qini_observed"], horizontal=True)
-        wide = curves.pivot_table(index="share", columns="model", values=metric)
-        st.line_chart(wide, alt="Model gain or Qini by targeted share")
-
-
-def render_targeting(store: Store) -> None:
-    if "current_subscribers" not in store.tables():
-        st.info("Run the pipeline to generate subscriber scores.")
-        return
-    budget = st.slider("Budget (offers)", 100, 10_000, settings["agent"]["default_budget"], step=100)
-    try:
-        scored = load_scores(deps())
-    except RuntimeError as exc:
-        st.warning(str(exc))
-        return
-    up = rank_by_net_value(scored, budget)
-    risk = rank_by_risk(scored, budget)
-    c = st.columns(3)
-    c[0].metric("Recommended offers (uplift)", f"{len(up):,}")
-    c[1].metric("Model-expected net value", f"${policy_summary(up)['expected_net_value']:,.0f}")
-    c[2].metric("Same budget by churn risk: net value", f"${risk['net_value'].sum():,.0f}")
-    st.caption("Uplift ranking stops when net value turns negative; risk ranking spends the whole budget.")
-    st.dataframe(up.head(200), alt="Customers ranked by predicted net value")
-
-
-def render_explainer() -> None:
-    question = st.text_input("Ask the agent", "Plan this month's retention campaign.")
-    agent_budget = st.number_input("Maximum campaign audience", 100, 50_000, settings["agent"]["default_budget"], step=100)
+def render_explainer(run: Run | None) -> None:
+    scope = run.id if run else "library"
+    question = st.text_input("Question", placeholder="What did the online policy test show?", max_chars=2000)
+    role = st.selectbox("Role", ("explainer", "reporter", "historian"), format_func=str.capitalize) if (
+        run and run.folder) else "explainer"
     if st.button("Send", disabled=not question.strip()):
-        st.session_state.explainer_result = run_agent(question, int(agent_budget), settings, deps())
-    state = st.session_state.get("explainer_result")
+        result = explain(release_root(), question, role=role, folder=run.folder if run else None)
+        st.session_state.explainer_result = (scope, role, result)
+    saved = st.session_state.get("explainer_result")
+    state = saved[2] if saved and saved[:2] == (scope, role) else None
     if state:
-        st.markdown(state["narrative"].replace("\n", "  \n").replace("$", "\\$"))
-        st.json(state.get("review") or {})
-        if state.get("plan"):
-            with st.expander("Campaign plan and alternative", expanded=True):
-                st.json(state["plan"])
-        if state.get("messages"):
-            st.subheader("Draft messages")
-            for message in state["messages"]:
-                st.text(message["text"])
-        if state.get("opportunities"):
-            with st.expander("Opportunity discovery"):
-                st.json(state["opportunities"])
-        with st.expander("Trace"):
-            for line in state["trace"]:
-                st.text(line)
+        st.text(state["answer"])
+        st.caption(f"Provider · {state['provider']}" + (" (fallback)" if state.get("fallback") else ""))
+        if state["citations"]:
+            with st.expander("Sources"):
+                for index, citation in enumerate(state["citations"], 1):
+                    st.text(f"[{index}] {citation}")
 
 
 def url(**params: str) -> str:
@@ -200,8 +122,8 @@ def mark(status: str, describe: bool = True) -> str:
 def pill(run: Run) -> str:
     if run.id == "nsw_job_training":
         return '<span class="pill pill-n">Planning · no data yet</span>'
-    cls = "pill-p" if run.status in {"Results available", "Plan frozen"} else "pill-w"
-    label = "Planning · open items" if run.id == "coupon_order_rate_01" else run.status
+    cls = "pill-p" if run.status == "Plan frozen" else "pill-w"
+    label = f"Simulated · {run.status.lower()}" if run.record and run.record["simulation"] else run.status
     return f'<span class="pill {cls}">{escape(label)}</span>'
 
 
@@ -234,11 +156,11 @@ def render_library(runs: list[Run]) -> None:
         for run in group:
             link = escape(url(page="run", run=run.id), quote=True)
             date = f'<time datetime="{escape(run.date)}">{escape(run.date)}</time>' if run.date else ""
+            result = "Round report available" if run.folder else "No results yet."
             stages = "".join(
                 f"<li>{mark(status)}<span>{i} · {stage}</span></li>"
                 for i, (stage, status) in enumerate(zip(SHORT_STAGES, run.stages, strict=True), 1)
             )
-            result = f'<ul class="uplift-results"><li>{escape(run.result)}</li></ul>' if run.result else "No results yet."
             rows.append(
                 f'<tr class="grid"><th scope="row"><a href="{link}">{escape(run_label(run))}</a>{date}</th>'
                 f'<td>{escape(run.description)}</td><td><ol class="uplift-stages">{stages}</ol></td>'
@@ -283,9 +205,15 @@ def render_review(run: Run, store: Store) -> None:
 
 
 def render_evidence(run: Run) -> None:
-    if run.id == "retention-simulation":
-        files = [reports / name for name in ("experiment.json", "benchmark_summary.json", "gates.json")]
-    elif run.plan_path:
+    if run.folder:
+        verify(run.folder, ("report.md", "round.json"))
+        report = (run.folder / "report.md").read_text(encoding="utf-8")
+        with st.expander("Read the round report", expanded=True):
+            st.markdown(report)
+        for name in ("report.md", "round.json", "manifest.json"):
+            st.download_button(f"Download {name}", (run.folder / name).read_bytes(),
+                               file_name=name, key=f"round_{name}")
+    if run.plan_path:
         files = sorted(run.plan_path.parent.glob("0[2-4]_*.md"))
     else:
         files = []
@@ -297,18 +225,19 @@ def render_evidence(run: Run) -> None:
         st.html(f'<p class="uplift-action"><a href="{link}">Open plan document</a></p>')
 
 
-def render_stage(run: Run, stage: int, store: Store) -> None:
+def render_stage(run: Run, stage: int) -> None:
     status = run.stages[stage]
     role, source, output = STAGE_HANDOFFS[stage]
     stage_label = "Open items" if status == "open" else STATUS[status][1]
     summary = ""
-    if run.id == "coupon_order_rate_01" and stage == 1:
+    if run.code == "coupon_order_rate_01" and stage == 1:
         source = "Snapshot, arm definitions, assignment probabilities"
         output = "Assignment log, coupon issue log, order outcomes"
         summary = '<p>Randomize users into four arms and issue the coupon.</p>'
-    status_styles = {"pass": "p", "recorded": "p", "fail": "f", "open": "w", "wait": "w"}
+    status_styles = {"pass": "p", "recorded": "p", "fail": "f", "open": "w", "wait": "w",
+                     "investigate": "w", "hold": "w", "advance": "p", "revert": "f"}
     st.html(
-        f'<div class="stage-heading"><span>Stage {stage + 1} of 10 · {PHASES[stage]} · {role}</span>'
+        f'<div class="stage-heading"><span>Stage {stage + 1} of {len(STAGES)} · {PHASES[stage]} · {role}</span>'
         f'<div class="heading-line"><h2>{escape(STAGES[stage])}</h2>'
         f'<span class="pill pill-{status_styles.get(status, "n")}">{stage_label}</span></div>{summary}</div>'
         f'<div class="stage-handoff"><div><b>Input</b><br>{source}</div><div><b>Output</b><br>{output}</div></div>'
@@ -316,7 +245,9 @@ def render_stage(run: Run, stage: int, store: Store) -> None:
     )
     if stage == 8:
         render_evidence(run)
-    elif run.id == "coupon_order_rate_01" and stage == 1:
+    elif run.record and RECORD_STAGES[stage] in run.record["stages"]:
+        render_stage_record(run.record, stage)
+    elif run.code == "coupon_order_rate_01" and stage == 1:
         st.html("""
             <div class="proposal-report">
               <b>Arms</b>
@@ -332,45 +263,43 @@ def render_stage(run: Run, stage: int, store: Store) -> None:
               <b>Allocation</b><p>25% per arm within the main experiment.</p>
             </div>
         """)
-    elif run.id == "retention-simulation":
-        experiment = load_report(reports, "experiment.json")
-        if stage == 0 and experiment:
-            st.metric("Subscribers in the experiment", f"{experiment['n']:,}")
-        elif stage == 1 and experiment:
-            st.write("Subscription retention offer compared with a randomized control.")
-            left, right = st.columns(2)
-            left.metric("Treated", f"{experiment['srm']['n_treat']:,}")
-            right.metric("Control", f"{experiment['srm']['n_control']:,}")
-        elif stage == 2 and experiment:
-            render_diagnostics(experiment)
-        elif stage == 3 and experiment:
-            render_estimate(experiment)
-        elif stage == 4:
-            summary = load_report(reports, "benchmark_summary.json")
-            if summary:
-                render_benchmark(summary, store)
-            else:
-                st.info("Benchmark results are pending.")
-        elif stage in (5, 6):
-            render_targeting(store)
-        else:
-            st.info("Evidence for this stage is pending.")
     elif status == "open":
         st.html('<p class="stage-note">See the plan document for the open items and planned analysis.</p>')
     elif status != "skip":
         st.html('<p class="stage-note">Evidence for this stage is pending.</p>')
-    if run.id == "retention-simulation" and stage in (2, 4, 5):
-        checks = {
-            2: ("srm_passed", "balance_passed"),
-            4: ("qini_beats_random", "qini_beats_kmeans"),
-            5: ("policy_value_vs_risk",),
-        }
-        gates = (load_report(reports, "gates.json") or {}).get("checks", {})
-        rows = [{"Check": key.replace("_", " "), "Result": "Passed" if gates[key] else "Failed"}
-                for key in checks[stage] if key in gates]
-        if rows:
-            st.html('<h3 class="h3">Review</h3>')
-            st.table(pd.DataFrame(rows), alt="Recorded stage checks")
+
+
+def render_stage_record(record: dict, stage: int) -> None:
+    data = record["stages"][RECORD_STAGES[stage]]
+    if stage == 1 and "treatment" in record:
+        treatment = record["treatment"]
+        rows = [{"Action": record["actions"][int(key)] if int(key) >= 0 else "Holdout",
+                 "Users": stats["n"], "Primary rate": stats["outcome"],
+                 "Adjusted lift": (treatment["comparisons"].get(key, {}).get("primary_cuped") or {}).get("effect")}
+                for key, stats in treatment["arms"].items()]
+        st.dataframe(rows, hide_index=True, alt="Assigned users, primary rates and adjusted lift")
+    elif stage == 4:
+        evaluation = record["evaluation"]
+        scores = pd.DataFrame({name: result["gain_curve"] for name, result in evaluation["models"].items()},
+                              index=pd.Index(evaluation["coverage_axis"], name="Coverage"))
+        st.line_chart(scores, y_label="Cumulative extra outcomes per eligible user",
+                      alt="Held-out uplift gain by coverage and model")
+        selected = record["model_selection"]["selected"]
+        table = pd.DataFrame(evaluation["models"][selected]["calibration"])
+        st.dataframe(table, hide_index=True, alt="Predicted and estimated treatment uplift by score bucket")
+    elif stage == 7:
+        online = record["online"]
+        st.caption(f"Early read · {online['early']['decision']}  |  Final read · {online['decision']}")
+        effects = [{"Metric": name, **(stat or {})} for name, stat in online.get("effects", {}).items()]
+        if effects:
+            st.dataframe(effects, hide_index=True, alt="Candidate versus incumbent intention-to-treat effects")
+        data = online
+    elif stage == 10:
+        data = record["monitoring"]
+        psi = pd.Series(data["feature_psi"], name="PSI").sort_values(ascending=False)
+        st.bar_chart(psi, alt="Population stability index by feature")
+    with st.expander("Structured evidence"):
+        st.json(data)
 
 
 def run_hero(run: Run, document: bool = False) -> None:
@@ -398,15 +327,35 @@ def run_hero(run: Run, document: bool = False) -> None:
     st.html(f'<div class="run-hero"><div>{title}</div>{button}</div>')
 
 
+def launch_simulation(run: Run) -> None:
+    spec = registry().get(run.code) if run.code else None
+    if spec is None or not spec.simulation:
+        return
+    if not st.button("Run simulation", key=f"simulate_{run.id}", icon=":material/play_arrow:"):
+        return
+
+    first_at = pd.Timestamp.now(tz="UTC")
+    release_id = f"ui-{first_at:%Y%m%d-%H%M%S}-{uuid4().hex[:8]}"
+    try:
+        with st.spinner("Running the experiment and preparing the report…", show_time=True):
+            folder = run_round(spec, adapter_for(spec), release_root(), release_id, first_at)
+    except (OSError, ValueError) as exc:
+        st.error(f"Could not complete the simulation. {exc}")
+        return
+    navigate(page="run", run=f"{spec.experiment_id}--{folder.name}",
+             stage=str(RECORD_STAGES.index("Version control and evidence") + 1))
+
+
 def render_run(run: Run, store: Store, runs: list[Run]) -> None:
     breadcrumb(run, runs=runs)
     run_hero(run)
     st.html('<section class="llm" aria-label="Run report">'
             '<span class="llm-label">Run report · From the plan and run record</span>'
-            f'<p>{escape(run.result or run.report_note or "No results recorded for this run.")}</p></section>')
-    default = {"retention-simulation": "3", "coupon_order_rate_01": "2"}.get(run.id, "1")
+            f'<p>{escape(run.report_note or "No results recorded for this run.")}</p></section>')
+    launch_simulation(run)
+    default = "2" if run.code == "coupon_order_rate_01" else "1"
     stage_param = st.query_params.get("stage", default)
-    selected = stage_param if stage_param in {"review", *(str(i) for i in range(1, 11))} else default
+    selected = stage_param if stage_param in {"review", *(str(i) for i in range(1, len(STAGES) + 1))} else default
     links = []
     for i, (stage, phase, status) in enumerate(zip(STAGES, PHASES, run.stages, strict=True)):
         if i == 0 or phase != PHASES[i - 1]:
@@ -432,7 +381,7 @@ def render_run(run: Run, store: Store, runs: list[Run]) -> None:
             if selected == "review":
                 render_review(run, store)
             else:
-                render_stage(run, int(selected) - 1, store)
+                render_stage(run, int(selected) - 1)
 
 
 # Each setup mode has its own required planning fields and review step.
@@ -647,9 +596,11 @@ def main() -> None:
     page = st.query_params.get("page", "library")
     header(page)
     store = run_store(settings["paths"]["database"])
-    runs = library_runs(store, docs, reports)
+    runs = library_runs(store, docs)
     run_id = st.query_params.get("run")
     run = next((candidate for candidate in runs if candidate.id == run_id), None)
+    if run is None and run_id:
+        run = next((candidate for candidate in runs if candidate.code == run_id), None)
     if page == "setup" and (run_id is None or (run and run.draft is not None and run.status == "Planning")):
         render_setup(store, run)
     elif page == "run" and run:
@@ -664,7 +615,7 @@ def main() -> None:
         st.html('<span class="chat-hint" aria-hidden="true">Ask a question</span>')
         with st.popover("Ask the Explainer a question"):
             st.html('<div class="chat-head"><b>Explainer</b></div>')
-            render_explainer()
+            render_explainer(run)
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-"""Run Library records drawn from plans, pipeline artifacts, and saved UI drafts."""
+"""Run Library records drawn from experiment plans and saved UI drafts."""
 
 from __future__ import annotations
 
@@ -7,17 +7,21 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
+from app.core.config import ROOT
 from app.data.store import Store
+from app.rounds.evidence import list_releases, read_json, verify
+from app.rounds.runner import registry, release_root
 
 STAGES = (
     "User Snapshot", "Treatment", "Data Diagnostics", "Estimate", "Evaluate", "Policy",
     "Budget Optimise", "Online Policy Test", "Version Control & Evidence", "Update User Snapshot",
+    "Production Monitoring",
 )
 SHORT_STAGES = (
     "User Snapshot", "Treatment", "Diagnostics", "Estimate", "Evaluate", "Policy",
-    "Budget Optimise", "Online Test", "Version Control", "Update Snapshot",
+    "Budget Optimise", "Online Test", "Version Control", "Update Snapshot", "Monitoring",
 )
-PHASES = ("Data", "Data", "Data", "Model", "Model", "Decide", "Decide", "Deploy", "Deploy", "Deploy")
+PHASES = ("Data", "Data", "Data", "Model", "Model", "Decide", "Decide", "Deploy", "Deploy", "Deploy", "Deploy")
 STAGE_HANDOFFS = (
     ("Experimenter", "Eligibility rules and source data", "Versioned user snapshot"),
     ("Experimenter", "User snapshot and intervention plan", "Treatment and control assignments"),
@@ -29,7 +33,11 @@ STAGE_HANDOFFS = (
     ("Tester", "Candidate policy, baseline and traffic plan", "Randomized policy test readout"),
     ("Recorder", "Plan, reports and review decisions", "Versioned evidence"),
     ("Monitor", "Outcomes, contacts and monitoring rules", "Refreshed user snapshot"),
+    ("Monitor", "Refreshed snapshot, online evidence and thresholds", "Feature drift and response log"),
 )
+RECORD_STAGES = ("User snapshot", "Treatment", "Data diagnostics", "Estimator", "Evaluator", "Policy",
+                 "Budget optimizer", "Online policy test", "Version control and evidence",
+                 "Update user snapshot", "Production monitoring")
 STATUS = {
     "pass": ("✓", "Passed"),
     "fail": ("×", "Failed"),
@@ -39,6 +47,10 @@ STATUS = {
     "idle": ("", "Not run"),
     "skip": ("/", "Does not apply"),
     "recorded": ("✓", "Recorded"),
+    "hold": ("…", "Hold"),
+    "investigate": ("!", "Investigate"),
+    "advance": ("✓", "Advance"),
+    "revert": ("×", "Revert"),
 }
 
 
@@ -50,7 +62,6 @@ class Run:
     status: str
     stages: tuple[str, ...]
     date: str = ""
-    result: str = ""
     plan_path: Path | None = None
     draft: dict | None = None
     code: str = ""
@@ -58,14 +69,11 @@ class Run:
     arms: str = ""
     metadata: tuple[tuple[str, str], ...] = ()
     report_note: str = ""
+    folder: Path | None = None
+    record: dict | None = None
 
 
-def load_report(reports: Path, name: str) -> dict | None:
-    path = reports / name
-    return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
-
-
-def library_runs(store: Store, docs: Path, reports: Path) -> list[Run]:
+def library_runs(store: Store, docs: Path) -> list[Run]:
     runs = []
     if "ui_run_plans" in store.tables():
         rows = store.query("SELECT * FROM ui_run_plans ORDER BY updated_at DESC")
@@ -77,61 +85,43 @@ def library_runs(store: Store, docs: Path, reports: Path) -> list[Run]:
             runs.append(Run(
                 row.run_id, plan["treatment"] or "Unspecified", plan["name"] or "Untitled run",
                 "Plan frozen" if row.frozen else "Planning",
-                pending + (("recorded" if row.frozen else "open"), "idle"),
+                pending + (("recorded" if row.frozen else "open"), "idle", "idle"),
                 row.updated_at[:10], draft=plan,
             ))
 
-    runs.extend([
-        Run(
-            "coupon_order_rate_01", "Coupon", "Coupon at three discount levels (5%, 15%, 25%) vs no coupon",
-            "Planning", ("open", "open", "open", "open", "idle", "open", "open", "idle", "open", "open"),
-            date="2026-10-27", code="coupon_order_rate_01", plan_version="v1.1",
-            arms="T0 no coupon · T1 5% · T2 15% · T3 25% of a personal threshold",
-            metadata=(("Outcome", "At least one completed restaurant order within 168 h of assignment"),
-                      ("Unit", "User, stratified by threshold band and user type")),
-            report_note=("The plan defines four arms, a 168-hour outcome window, and a Bonferroni-adjusted "
-                         "decision rule for the three primary comparisons. Resolve the open items in the plan "
-                         "before recruiting users."),
-            plan_path=docs / "01_coupon_orderRate" / "01_experiment_plan.md",
-        ),
-        Run(
-            "nsw_job_training", "Job training (NSW)", "Offer of a subsidized NSW job vs no access to the program",
-            "Planning", ("idle", "idle", "idle", "idle", "idle", "idle", "open", "skip", "idle", "skip"),
-            date="2026-11-10", code="nsw_job_training_04", plan_version="v0.1",
-            arms="T0 control · T1 offered NSW (intention to treat)",
-            metadata=(("Outcome", "1978 earnings (re78, US$)"), ("Data", "Historical randomized trial")),
-            report_note=("The plan fixes the questions, methods and decision rules for reanalysis of the "
-                         "historical trial. The source data and run results are pending."),
-            plan_path=docs / "04_nsw_job_training" / "01_experiment_plan.md",
-        ),
-    ])
-    experiment = load_report(reports, "experiment.json")
-    summary = load_report(reports, "benchmark_summary.json")
-    gates = load_report(reports, "gates.json")
-    if experiment or summary:
-        checks = (gates or {}).get("checks", {})
-        diagnostic = "idle"
-        if experiment:
-            diagnostic = "pass" if experiment["srm"]["passed"] and experiment["balance"]["passed"] else "fail"
-        evaluate = "idle"
-        policy = "idle"
-        if summary:
-            evaluate = "recorded"
-            if "qini_beats_random" in checks and "qini_beats_kmeans" in checks:
-                evaluate = "pass" if checks["qini_beats_random"] and checks["qini_beats_kmeans"] else "fail"
-            if "policy_value_vs_risk" in checks:
-                policy = "pass" if checks["policy_value_vs_risk"] else "fail"
-        result = ""
-        if experiment:
-            estimate = 100 * experiment["ate_lin"]["estimate"]
-            result = f"Churn reduction (Lin) {estimate:.2f} pp in simulation."
+    root = release_root()
+    for key, spec in registry().items():
+        metadata = (("Outcome", spec.primary), ("Evidence", "Simulated" if spec.simulation else "Observed"))
+        paths = list_releases(root, key)
+        for folder in paths:
+            try:
+                verify(folder, ("round.json",))
+                record = read_json(folder / "round.json")
+            except (ValueError, OSError, KeyError):
+                continue
+            states = tuple(record["stages"].get(stage, {}).get("status", "idle") for stage in RECORD_STAGES)
+            runs.append(Run(
+                f"{key}--{folder.name}",
+                spec.name, f"{folder.name} · {spec.primary}", record["decision"].capitalize(), states,
+                date=record["read_at"][:10], code=key, plan_version=spec.plan_version,
+                arms=" · ".join(record["actions"]), metadata=metadata,
+                report_note=f"{'Simulated' if spec.simulation else 'Observed'} round · Decision: {record['decision']}.",
+                plan_path=ROOT / spec.plan, folder=folder, record=record,
+            ))
+        if not paths:
+            runs.append(Run(
+                key, spec.name, spec.primary, "Registered", ("idle",) * len(STAGES),
+                code=key, plan_version=spec.plan_version, arms=" · ".join(a.name for a in spec.actions),
+                metadata=metadata, plan_path=ROOT / spec.plan, report_note="The registered plan is ready to run.",
+            ))
+    nsw = docs / "02_nsw_job_training" / "01_experiment_plan.md"
+    if not nsw.is_file():
+        nsw = docs / "04_nsw_job_training" / "01_experiment_plan.md"
+    if nsw.is_file():
         runs.append(Run(
-            "retention-simulation", "Retention offer", "Simulated subscription retention offer",
-            "Results available",
-            (("recorded",) * 2 if experiment else ("idle",) * 2)
-            + (diagnostic, "recorded" if experiment else "idle", evaluate, policy,
-               "idle", "idle", "recorded", "idle"),
-            result=result,
+            "nsw_job_training", "Job training (NSW)", "Offer of a subsidized NSW job vs no access to the program",
+            "Planning", ("idle",) * len(STAGES), plan_path=nsw, code="nsw_job_training",
+            metadata=(("Outcome", "1978 earnings (re78, US$)"), ("Data", "Historical randomized trial")),
         ))
     return runs
 

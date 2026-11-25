@@ -40,6 +40,7 @@ docs/manual/generated/
 .DS_Store
 Thumbs.db
 desktop.ini
+/Uplift System.lnk
 .vscode/*
 !.vscode/settings.json
 !.vscode/tasks.json
