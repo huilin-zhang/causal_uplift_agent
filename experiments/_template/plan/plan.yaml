@@ -1,0 +1,102 @@
+# Experiment plan: {{experiment_id}}
+# The pipeline reads only this file. plan.md is generated from it:
+#   python -m pipelines.run_pipeline render-plan {{experiment_id}}
+# Type every number once, as a setting. Text fields refer to settings with {name}, {name:%}, {name:pp}, {name:$} or
+# {name:days}; the value is filled in when the plan is loaded, so text and numbers cannot disagree.
+# Every value below is a placeholder. Replace it before the first run; see coupon_order_rate_01 for a full example.
+
+# --- Experiment ---
+experiment_id: {{experiment_id}}
+name: {{name}}
+plan_version: v0.1
+summary:
+  question: "TODO: what does the experiment ask, within {primary_hours:days}?"
+  hypothesis: "TODO: why the treatment could change the outcome, and why it might not."
+  decision: "TODO: what result leads to a rollout."
+
+# --- Data source ---
+# simulation: true means the ETL step generates users with data/simulator.py (see data/data_generation.md).
+simulation: true
+adapter: experiments.{{experiment_id}}.data.simulator:Simulator
+seed: 1
+
+# --- Treatment and control ---
+treatment:
+  definition: "TODO: what a treated unit receives, when, and for how long."
+  unit: user
+  control: "TODO: who gets no treatment, plus a long-term holdout of {first_holdout_share:%} of eligible users."
+actions:
+  - {name: Control, probability: 0.5}
+  - {name: Treatment, probability: 0.5}
+
+# --- Outcomes ---
+primary: "TODO: the primary outcome within {primary_hours:days}"
+long_outcome: "TODO: the long-window outcome over {long_hours:days}"
+primary_hours: 168
+long_hours: 672
+label_lag_hours: 24
+
+# --- Metrics ---
+# Denominator: every user assigned to the group.
+metrics:
+  primary_rate: "TODO: users with the primary outcome / assigned users"
+
+# --- Business targets ---
+# `setting` names the value in this file that the pipeline checks.
+targets:
+  north_star:
+    name: "TODO: primary metric"
+    rule: Increase.
+    setting: primary
+  business_goals:
+    - {name: Policy lift, rule: "Candidate minus incumbent, lower bound >= +{online.minimum_lift:pp}", setting: online.minimum_lift}
+    - {name: Net contribution, rule: "Candidate minus incumbent, lower bound >= -{online.profit_margin:$} per user", setting: online.profit_margin}
+    - {name: Budget, rule: "At most {budget_per_user:$} per user and {coverage:%} of users", setting: budget_per_user}
+  guardrails:
+    - {name: Long-window outcome, rule: "Lower bound >= -{online.long_margin} per user", setting: online.long_margin}
+    - {name: Harm, rule: "Interval entirely below -{online.harm_margin:pp} triggers a revert", setting: online.harm_margin}
+    - {name: Delivery failure, rule: "At most {online.max_delivery_failure:%}", setting: online.max_delivery_failure}
+
+# --- User features ---
+# Frozen at the assignment cutoff.
+feature_version: "{{experiment_id}}-features-v1"
+features:
+  - feature_1
+cuped: feature_1
+segments: []
+
+# --- Sizes and design ---
+first_users: 50000
+first_holdout_share: 0.05
+planning_baseline: 0.25
+planning_treatment_lift: 0.02
+bootstrap_reps: 500
+
+# --- Policy and budget ---
+coverage: 0.20
+budget_per_user: 1.00
+effect_threshold: 0.03
+
+# --- Data checks ---
+min_arm_n: 100
+srm_alpha: 0.001
+max_smd: 0.10
+max_ood: 0.05
+max_psi: 0.20
+
+# --- Online policy test ---
+online:
+  users: 50000
+  minimum_lift: 0.002
+  harm_margin: 0.005
+  long_margin: 0.03
+  profit_margin: 0.04
+  max_delivery_failure: 0.05
+  operating_limits: {}
+  incumbent_action: 1
+  exploration_share: 0.10
+  holdout_share: 0.05
+
+# --- Monitoring ---
+weekly_users: 20000
+monitoring_weeks: 6

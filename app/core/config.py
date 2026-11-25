@@ -11,9 +11,24 @@ from pathlib import Path
 from typing import Any
 
 import yaml
+from dotenv import dotenv_values
 
 ROOT = Path(__file__).resolve().parents[2]
 CONFIG_DIR = ROOT / "configs"
+
+
+def _load_dotenv() -> None:
+    """Copy non-empty values from agent/.env into os.environ.
+
+    Real environment variables win, and empty values are skipped, so a blank
+    line in .env keeps the default instead of setting an empty string.
+    """
+    for key, value in dotenv_values(ROOT / ".env").items():
+        if value and key not in os.environ:
+            os.environ[key] = value
+
+
+_load_dotenv()
 
 
 def _load_yaml(name: str) -> dict[str, Any]:
@@ -45,6 +60,14 @@ def _env_overrides(cfg: dict[str, Any]) -> dict[str, Any]:
         cfg["paths"]["report"] = str(base / "reports" / "latest_run.json")
         cfg["paths"]["model"] = str(base / "models" / "uplift_scorer.joblib")
         cfg["mlflow"]["tracking_uri"] = f"sqlite:///{(base / 'mlflow.db').as_posix()}"
+    if "UPLIFT_EXPERIMENTS" in env:
+        # Another experiments folder (setup files, data and results), e.g. a mounted volume.
+        cfg["paths"]["experiments"] = env["UPLIFT_EXPERIMENTS"]
+    if env.get("UPLIFT_LLM_PLUGINS", "").strip():
+        # Comma-separated plugin names, e.g. "rag"; "none" turns every plugin off.
+        # An empty value keeps base.yaml, so a blank Compose variable cannot disable RAG.
+        cfg.setdefault("llm", {})["plugins"] = [
+            name.strip() for name in env["UPLIFT_LLM_PLUGINS"].split(",") if name.strip()]
     if "AGENT_PROVIDER" in env:
         cfg["agent"]["provider"] = env["AGENT_PROVIDER"]
     if "MLFLOW_TRACKING_URI" in env:
@@ -58,11 +81,16 @@ def get_settings() -> dict[str, Any]:
     cfg["sim"] = _load_yaml("sim.yaml")
     # Relative paths are relative to the project root, not the working dir.
     for key, value in cfg["paths"].items():
-        path = Path(value)
-        cfg["paths"][key] = path if path.is_absolute() else ROOT / path
-    if cfg["paths"]["knowledge"] == ROOT / "docs" / "tech knowledge" and not cfg["paths"]["knowledge"].is_dir():
-        cfg["paths"]["knowledge"] = ROOT / "docs" / "knowledge"
+        if isinstance(value, list):  # knowledge: several folders the RAG plugin reads
+            cfg["paths"][key] = [_absolute(item) for item in value]
+        else:
+            cfg["paths"][key] = _absolute(value)
     return cfg
+
+
+def _absolute(value: str | Path) -> Path:
+    path = Path(value)
+    return path if path.is_absolute() else ROOT / path
 
 
 def reset_settings() -> None:

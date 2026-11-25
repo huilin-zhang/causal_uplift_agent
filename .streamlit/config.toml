@@ -8,3 +8,11 @@ backgroundColor = "#F6F7F9"
 secondaryBackgroundColor = "#F0F2F5"
 textColor = "#14171C"
 borderColor = "#DDE1E7"
+
+[server]
+# The launcher serves a finished app, so skip watching source files for changes (faster start and reruns).
+fileWatcherType = "none"
+runOnSave = false
+
+[browser]
+gatherUsageStats = false

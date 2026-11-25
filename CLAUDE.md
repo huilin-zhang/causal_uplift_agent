@@ -1,5 +1,7 @@
 # CLAUDE.md
 
+Follow the README workflow approval rule in [AGENTS.md](AGENTS.md).
+
 ## Delegation rules (main session + planner subagent)
 
 The `planner` subagent is defined in `.claude/agents/planner.md`.

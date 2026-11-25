@@ -1,0 +1,45 @@
+# Keep the Docker build context small and free of secrets and local state.
+# The image needs: requirements.txt, pyproject.toml, README.md, LICENSE, app/, pipelines/,
+# scripts/, configs/, experiments/, .streamlit/, and docs/ (the app reads docs/tech knowledge).
+
+# Secrets and local settings
+.env
+.env.*
+!.env.example
+
+# Version control, editors, and Claude Code
+.git/
+.github/
+.claude/
+.vscode/
+*.lnk
+Launch Uplift.cmd
+
+# Python caches and local environments
+.venv/
+venv/
+**/__pycache__/
+**/*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# Generated output. Compose mounts ./artifacts and ./experiments at run time, so runs are not copied.
+artifacts/
+experiments/*/data/*/
+experiments/*/results/*/
+experiments/*/.building-*/
+work/
+mlruns/
+mlartifacts/
+*.db
+
+# Large data and material the running app does not read
+data/external/
+archive/
+tests/
+evals/
+docs/uidesign/
+docs/assets/
+docs/manual/
+docs/tools/

@@ -9,7 +9,10 @@ paths:
   database: artifacts/uplift.db
   report: artifacts/reports/latest_run.json
   model: artifacts/models/uplift_scorer.joblib
-  knowledge: docs/tech knowledge
+  experiments: experiments       # one folder per experiment: plan.yaml, documents, data/, results/
+  knowledge:                     # folders the RAG plugin reads
+    - docs/tech knowledge
+    - experiments
 
 benchmark:
   split: [0.5, 0.2, 0.3]        # train / validation / test
@@ -30,6 +33,16 @@ agent:
   contact_cooldown_days: 30
   default_budget: 2000          # max offers per campaign
   prohibited_claims: [guaranteed, risk-free, only today]
+
+llm:
+  plugins: [rag]                # context plugins the LLM layer calls; [] or UPLIFT_LLM_PLUGINS=none turns them off
+
+rag:
+  min_score: 0.03               # drop passages less similar than this (cosine, 0-1); short Chinese questions score about 0.05
+  exclude: [AGENTS.md, CLAUDE.md]  # instruction files inside the knowledge folders
+  max_releases: 3               # results of the active release plus the newest N per experiment are indexed
+  experiment_min_score: 0.12    # experiment files need a closer match than the knowledge cards, so a question
+                                # that is not about an experiment is answered from the cards
 
 mlflow:
   tracking_uri: sqlite:///artifacts/mlflow.db

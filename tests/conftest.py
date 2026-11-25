@@ -42,7 +42,7 @@ def pipeline_env(tmp_path_factory):
     old = {k: os.environ.get(k) for k in env}
     os.environ.update(env)
     reset_settings()
-    from pipelines.run_pipeline import force_register, run
+    from archive.run_pipeline_archive import force_register, run
 
     cfg = get_settings()
     run(["generate", "validate", "analyze", "benchmark", "train", "gates"], cfg)

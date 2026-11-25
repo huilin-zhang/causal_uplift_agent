@@ -15,23 +15,17 @@ from pathlib import Path
 import pandas as pd
 from fastapi import Depends, FastAPI, HTTPException
 
-from app.agents.graph import run_agent
-from app.agents.state import Deps, build_deps
-from app.api.schemas import (
-    AgentRequest,
-    AgentResponse,
-    ApproveRequest,
-    EvaluationRequest,
-    RecommendRequest,
-    ScoreRequest,
-    ScoreResponse,
-    ScoreRow,
-)
+from app.api.rounds import router as rounds_router
+from app.api.schemas import RecommendRequest, ScoreRequest, ScoreResponse, ScoreRow
 from app.causal.policy import policy_summary, rank_by_net_value
 from app.core.config import get_settings
+from app.core.logs import setup_logging
+from app.services.deps import Deps, build_deps
 from app.services.registry import registry_status
 
 app = FastAPI(title="Growth Marketing Agents with Causal ML", version="0.2.0")
+app.include_router(rounds_router)
+setup_logging()
 _DEPS: Deps | None = None
 
 
@@ -59,13 +53,6 @@ def health(deps: Deps = Depends(get_deps)) -> dict:
         "provider": deps.settings["agent"]["provider"],
         "tables": deps.store.tables(),
     }
-
-
-@app.get("/agents")
-def agent_roles() -> dict:
-    from app.agents.roles import AGENT_ROLES
-
-    return {"roles": AGENT_ROLES, "automation_level": "assisted", "delivery": "local_simulation"}
 
 
 @app.get("/model")
@@ -110,61 +97,10 @@ def score(req: ScoreRequest, deps: Deps = Depends(get_deps)) -> ScoreResponse:
 
 @app.post("/policy/recommend")
 def recommend(req: RecommendRequest, deps: Deps = Depends(get_deps)) -> dict:
-    """Plain ranking without the agent (no memory, no reviewer). For the full flow use /agent/run."""
-    from app.agents.policy_agent import load_scores
+    """Plain ranking by net value within the budget."""
+    from app.services.scoring import load_scores
 
     offers = rank_by_net_value(load_scores(deps), req.budget)
     return {"model_version": deps.scorer.version if deps.scorer else None,
             "summary": policy_summary(offers),
             "top": offers.head(50).to_dict("records")}
-
-
-@app.post("/agent/run", response_model=AgentResponse)
-def agent_run(req: AgentRequest, deps: Deps = Depends(get_deps)) -> AgentResponse:
-    state = run_agent(req.question, req.budget, deps.settings, deps,
-                      policy_targets=req.policy_targets.model_dump() if req.policy_targets else None)
-    return AgentResponse(
-        intent=state["intent"], narrative=state["narrative"], review=state.get("review"),
-        policy_summary=state.get("policy_summary"), campaign_id=state.get("campaign_id"),
-        trace=state["trace"], provider=state["provider"],
-        model_version=deps.scorer.version if deps.scorer else None,
-        policy_targets=state.get("policy_targets"), plan=state.get("plan"),
-        messages=state.get("messages"), opportunities=state.get("opportunities"),
-    )
-
-
-@app.post("/campaigns/{campaign_id}/decision")
-def campaign_decision(campaign_id: str, req: ApproveRequest, deps: Deps = Depends(get_deps)) -> dict:
-    """Human approval simulates launch with a randomized holdout; no messages are sent."""
-    from app.services.campaigns import decide_campaign
-
-    try:
-        return decide_campaign(campaign_id, req.approve, req.reviewer, req.exclude_ids, req.note, deps)
-    except KeyError as exc:
-        raise HTTPException(404, "campaign not found") from exc
-    except ValueError as exc:
-        raise HTTPException(409, str(exc)) from exc
-
-
-@app.get("/campaigns/{campaign_id}")
-def campaign_details(campaign_id: str, deps: Deps = Depends(get_deps)) -> dict:
-    from app.services.campaigns import get_campaign
-
-    try:
-        return get_campaign(campaign_id, deps)
-    except KeyError as exc:
-        raise HTTPException(404, "campaign not found") from exc
-
-
-@app.post("/campaigns/{campaign_id}/evaluate")
-def campaign_evaluate(campaign_id: str, req: EvaluationRequest, deps: Deps = Depends(get_deps)) -> dict:
-    from app.agents.campaign_evaluation_agent import evaluate_campaign
-
-    if not req.outcome_window_complete:
-        raise HTTPException(422, "confirm that the fixed outcome window is complete")
-    try:
-        return evaluate_campaign(campaign_id, [r.model_dump() for r in req.outcomes], deps)
-    except KeyError as exc:
-        raise HTTPException(404, "campaign not found") from exc
-    except ValueError as exc:
-        raise HTTPException(409, str(exc)) from exc

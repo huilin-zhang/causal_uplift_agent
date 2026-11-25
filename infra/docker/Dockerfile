@@ -17,6 +17,7 @@ COPY app ./app
 COPY pipelines ./pipelines
 COPY scripts ./scripts
 COPY configs ./configs
+COPY experiments ./experiments
 COPY docs ./docs
 COPY .streamlit ./.streamlit
 RUN pip install --no-cache-dir --no-deps -e .

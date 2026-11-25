@@ -1,6 +1,7 @@
 # Pinned versions used to produce the reported results (Python 3.11).
 # Install: pip install -r requirements.txt && pip install --no-deps -e .
 econml==0.17.0
+h2o==3.46.0.12
 fastapi==0.142.2
 httpx==0.28.1
 joblib==1.6.0
@@ -12,6 +13,7 @@ numpy==2.2.6
 pandas==3.0.6
 pydantic==2.13.5
 pytest==9.1.1
+python-dotenv==1.2.4
 PyYAML==6.0.3
 ruff==0.16.10
 scikit-learn==1.9.1

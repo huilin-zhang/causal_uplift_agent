@@ -1,0 +1,557 @@
+% !TEX program = xelatex
+\documentclass[11pt,UTF8]{ctexart}
+\input{common/preamble}
+\fancyhead[L]{\small Causal Uplift Agent}
+\fancyhead[R]{\small 代码讲解手册}
+\titleformat{\part}[display]{\centering\Huge\bfseries\color{accent}}{第\chinese{part}部分}{0.5em}{}
+
+\begin{document}
+
+\begin{titlepage}
+\centering
+\vspace*{3cm}
+{\Huge\bfseries\color{accent} Causal Uplift Agent\par}
+\vspace{0.4cm}
+{\LARGE 客户留存增量建模与智能体\par}
+\vspace{1.2cm}
+{\Large 代码讲解手册\par}
+\vspace{0.4cm}
+{\large 每个模块做什么、为什么要有它、它怎么工作\par}
+\vfill
+{\normalsize 2026 \quad 版本 0.1\par}
+\end{titlepage}
+
+\section*{怎么用这本手册}
+本手册讲代码。《操作手册》讲怎么安装和运行。如果还没跑过项目，先看操作手册。
+
+每个 Python 模块开头都有一行，例如 \cmd{Code guide: section "Metrics" (sec:metrics)}，指向本手册里讲它的那一节（英文节名，中文版节标题后面括号里同样标出）。反过来，本手册里的每段代码都是在编译手册时从源文件直接读出来的，标题里写着文件名和行号。编译脚本 \file{docs/tools/build_manuals.py} 发现手册引用的函数已经不存在时会直接报错，所以手册和代码不会对不上。
+
+\begin{tabularx}{\textwidth}{@{}lL@{}}
+\toprule
+想了解 & 看哪里 \\
+\midrule
+20 分钟看懂整体思路 & 第一部分 \\
+增量（uplift）数字是怎么算出来的 & 第二部分 \\
+智能体怎么决定给谁发优惠 & 第三部分 \\
+怎么测试、部署、回滚 & 第四部分 \\
+一个客户从数据到优惠的全过程，以及局限 & 第五部分 \\
+\bottomrule
+\end{tabularx}
+
+\tableofcontents
+
+\begin{note}[代码已归档（2026 年 11 月 25 日）]
+本文介绍的投放智能体图（路由、SQL、RAG、规划、护栏、对话和记忆节点，标准用例评估，以及 \cmd{/agents}、\cmd{/agent/run}、\cmd{/campaigns/*} 接口）已移到 \file{archive/agents_archive/}。相关命令（\cmd{python -m scripts.ask_agent}、\cmd{python -m pipelines.agent_eval} 和流水线的 \cmd{agent} 步骤）不再可用。\file{app/agents} 文件夹现在存放原来 \file{app/rounds} 的轮次系统，见 README。
+\end{note}
+\newpage
+
+% =====================================================================
+\part{整体思路}
+
+\section{业务问题}
+一家订阅制公司每 30 天流失约 12\% 的客户。留存团队可以给一部分客户发优惠（一条关怀消息加一个月月费 8 折）。优惠要花钱，预算只够覆盖一部分客户。
+
+常见做法是按流失风险排序，联系风险最高的人。这回答错了问题。风险告诉我们谁会走，团队需要知道的是谁\emph{因为收到优惠而留下}。这是两拨不同的人：
+
+\begin{tabularx}{\textwidth}{@{}lLL@{}}
+\toprule
+类型 & 行为 & 该不该联系 \\
+\midrule
+可说服者（persuadable） & 不发优惠会走，发了会留 & 该。只有这群人能回本。 \\
+铁定留下（sure thing） & 发不发都留 & 不该。折扣白给。 \\
+铁定流失（lost cause） & 发不发都走 & 不该。什么都改变不了。 \\
+沉睡的狗（sleeping dog） & 不联系会留，一提醒反而走 & 绝对不要。联系会导致流失。 \\
+\bottomrule
+\end{tabularx}
+
+按风险排序会把铁定流失的人排在最前面，也看不见沉睡的狗。增量建模为每个客户估计优惠能把他的流失概率改变多少，然后按这个数排序。
+
+\section{增量建模的五个要点}
+\begin{enumerate}
+\item \textbf{我们要的效应是两个世界的差。}客户 $i$ 的增量 $\tau_i = P(\text{流失} \mid \text{不发}) - P(\text{流失} \mid \text{发})$，为正说明优惠有用。同一个人只能看到一个世界。
+\item \textbf{随机试验让两组可比。}用抛硬币决定谁收到优惠，实验组和对照组平均来说一样，所以两组流失率之差就是平均效应的估计。相信它之前要检查分组是否正常（SRM）以及两组是否相似（平衡性）。
+\item \textbf{增量模型按客户特征估计个人效应}，同时利用两组数据：T-learner、X-learner、因果森林、IPW（变换结果）学习器，第~\ref{sec:learners} 节逐个讲。
+\item \textbf{评估难，因为每个人的真实效应看不到。}在模拟数据上知道真值，可以直接算误差（PEHE）。在真实数据上只能检查排在前面的人是不是反应更大（Qini），以及一条投放规则多留住了多少人（策略价值）。
+\item \textbf{决策看钱，不看概率。}净价值 $= \hat\tau \times \text{客户价值} - \text{优惠成本}$，只有净价值为正才联系。
+\end{enumerate}
+
+\section{系统地图}
+项目分两半。批处理流水线产出可信的数字和模型；智能体用它们回答问题、生成优惠名单，再交给审核人。
+
+\begin{plaincode}
+Batch pipeline (weekly; Airflow or one command)
+  generate -> validate -> analyze -> benchmark -> train -> gates -> register -> score -> agent
+     |           |           |            |          |        |         |          |
+  simulate    data       SRM, SMD,    30 draws:    fit     pass?    MLflow     score current
+  50K A/B     contract   ATE (Lin),   PEHE, Qini,  primary  promote  champion  subscribers
+  test                   AIPW check   policy value model    or not   alias
+
+Agent (LangGraph, on request: CLI, API, or UI)
+  router -> memory(load) -> sql -> ml -> rag -> policy -> reviewer -> save_offers -> report -> memory(save)
+                                                   ^          |
+                                                   +-- retry -+  (fixable issues, at most 2)
+  Questions about methods skip ml; questions about the test or one customer skip policy.
+\end{plaincode}
+
+\section{仓库地图}
+\begin{tabularx}{\textwidth}{@{}lL@{}}
+\toprule
+目录 & 内容 \\
+\midrule
+\file{app/core} & 从 YAML 和环境变量读取配置 \\
+\file{app/data} & 模拟数据、SQLite 存储、公开数据集读取 \\
+\file{app/causal} & 实验检查、学习器、评估指标、bootstrap、基准测试、方法选择器、投放策略、打分器 \\
+\file{app/services} & SQL 访问、知识检索、记忆、MLflow 注册表 \\
+\file{archive/agents_archive} & LangGraph 图和各个子智能体 \\
+\file{app/api}、\file{app/ui} & FastAPI 服务和 Streamlit 看板 \\
+\file{pipelines} & 流水线各步骤、质量闸门、智能体评测 \\
+\file{scripts} & 命令行工具：问智能体、回滚、真实数据基准、Criteo 抽样 \\
+\file{configs} & \file{base.yaml}（运行参数）、\file{sim.yaml}（模拟参数） \\
+\file{docs/knowledge} & RAG 智能体检索的方法卡片 \\
+\file{docs/manual} & 本手册（LaTeX 源文件和 PDF） \\
+\file{infra} & Dockerfile 和 Airflow DAG \\
+\file{evals} & 智能体评测用的标准用例 \\
+\file{artifacts} & 流水线写出的所有文件（除一个汇总文件外都不进 git） \\
+\bottomrule
+\end{tabularx}
+
+\section{结果一览}
+\label{sec:results}
+下面的数字都来自一次完整运行（\cmd{python -m pipelines.run_pipeline}，随机种子 0，\RnSubs{} 个订阅用户，\Rdraws{} 次模拟）。编译手册时直接从 \file{artifacts/reports/benchmark_summary.json} 读取，所以总是和最近一次运行一致。
+
+\begin{tabularx}{\textwidth}{@{}lL@{}}
+\toprule
+问题 & 答案 \\
+\midrule
+A/B 试验有效吗？ & 有效。SRM $p = \RsrmP$（\RnTreat{} 对 \RnControl）；最大 $|\text{SMD}| = \RmaxSMD$。 \\
+外呼降低流失了吗？ & Lin 调整估计 \RlinEst{} 个百分点（pp），95\% 置信区间 \RlinLo{} 到 \RlinHi（\RlinSigZh）。未调整的均值差是 \RdimEst{} pp（\RdimLo{} 到 \RdimHi）。模拟中的真实效应是 \RtrueATE{} pp。 \\
+增量投放比风险排序好吗？ & \Rdraws{} 次模拟试验中，按因果森林增量取前 20\% 联系，比按流失风险多留住的真实增量客户中位数为 \RgainMed\%（bootstrap 95\% CI \RgainMedLo\% 到 \RgainMedHi\%；总和之比 \RgainRel\%；每 3{,}000 次联系 \RpolCf{} 对 \RpolRisk{} 人；\Rdraws{} 次中 \Rwins{} 次胜出）。 \\
+一次 A/B 读数能看出来吗？ & 不能。在 1.5 万行的留出集上，观测差是 \RobsGain{} 人（95\% CI \RobsGainLo{} 到 \RobsGainHi）。 \\
+模型把个人效应估准了吗？ & 只是大致准。给所有人同一个效应的 PEHE 是 \RpeheConst{} pp；只有因果森林略好（\RpeheCf），X-learner（\RpeheXl）和其他方法都更差。收益主要来自排序，而不是个人效应估得准。 \\
+哪个学习器排序最好？ & X-learner（真实 Qini 达到最优排序的 \RqiniXl），其次是因果森林（\RqiniCf）和 T-learner（\RqiniTl）。因果森林仍是主模型，因为它在基准测试运行前就写进了配置。 \\
+真实的优惠名单赚钱吗？ & 在一批新的模拟客户上，智能体给出的 \RnOffers{} 个优惠真实净价值 \RtrueNet{} 美元（预测 \RpredNet）。在基准测试中，模型只用一半数据训练，所有学习器的净价值策略平均都亏钱。所以这批客户的结果只是一个例子，不代表一般情况。 \\
+非随机分配 & 直接相减 \RobsNaive{} pp；IPW \RobsIpw；AIPW \RobsAipw{} pp（标准误 \RobsAipwSE），置信区间覆盖真实的 \RtrueATE。 \\
+\bottomrule
+\end{tabularx}
+
+\begin{note}[这些结果说明什么]
+模拟中外呼的效应很小（在 12\% 的基线上只有 \RtrueATE{} pp），客户之间差别也小（标准差 \RtauSD{} pp）。在这种情况下，每组 2.5 万人的试验对平均效应的统计功效只是中等；模型可以把客户排得有用，同时每个人的效应仍然估得不够精确。这两点在真实的留存项目里都很常见。
+\end{note}
+
+% =====================================================================
+\part{因果核心}
+
+\section{配置（Configuration）}
+\label{sec:config}
+所有设置放在两个 YAML 文件里。\file{configs/base.yaml} 放运行参数：样本量、模拟次数、覆盖率、路径、MLflow 名称。\file{configs/sim.yaml} 放模拟参数（数据生成过程）。少数环境变量可以覆盖 YAML，CI 和测试借此跑小规模任务，不用改文件。
+
+\snippet{app/core/config.py:_env_overrides}
+
+\cmd{get_settings} 有缓存，同一进程里所有模块看到同一份配置。测试改了环境变量后调用 \cmd{reset_settings}。相对路径会转成项目根目录下的绝对路径，所以在哪个目录运行命令都行。
+
+\section{模拟数据（Simulation）}
+\label{sec:simulate}
+真实数据永远不会告诉我们每个客户的真实效应，所以我们模拟一批知道真值的订阅用户，用来衡量每种方法能把真值还原到什么程度。
+
+\subsection{客户}
+每个用户有：在网时长、套餐类型（年付或月付）、近 30 天登录次数、距上次登录天数（和登录次数相关）、价格敏感度、支付失败次数、客服工单数、月费、地区。分布是对消费类订阅产品的朴素假设。
+
+\subsection{不发优惠时的流失}
+流失风险是一个风险指数（登录少、很久没登录、在网短、月付、支付失败、工单多、价格敏感都会提高风险）加一个看不到的噪声，再过 logistic 函数。截距用二分法求出，使不发优惠时的平均流失率正好是 12\%。这只确定基线，不碰效应。
+
+\snippet{app/data/simulate.py:solve_intercept}
+
+\subsection{优惠的效应}
+优惠去掉客户流失风险的一个比例 $r(x)$，所以 $\tau(x) = \mu_0(x) \cdot r(x)$。比例来自三个故事：
+
+\snippet{app/data/simulate.py:relative_effect}
+
+\begin{itemize}
+\item \textbf{可说服者}：价格敏感、月付、上次登录在 7 到 30 天前的客户。折扣在他们犹豫的时候送到，最多去掉他们 35\% 的流失风险。
+\item \textbf{铁定流失}：45 天以上没登录，效应为零。
+\item \textbf{沉睡的狗}：在网超过 24 个月、几乎不用产品的年付客户。消息提醒他们还在付钱，流失最多上升 15\%。
+\end{itemize}
+
+风险里有看不到的噪声，所以给定可观测特征的真实效应要对噪声取平均。代码用 Gauss--Hermite 积分（\cmd{expected_mu0}）来做，\cmd{true_cate} 就正好是 $E[\tau \mid x]$，也就是模型能学到的量。
+
+\subsection{分配、结果、价值}
+\snippet{app/data/simulate.py:simulate}
+
+随机设计下每个客户独立抛一次概率 0.5 的硬币，两组人数会略有差别，SRM 检验才有东西可查。观测设计下，客服更常联系高风险客户，直接相减会严重偏差，IPW 和 AIPW 才有事可做。
+
+客户价值是 12 个月月费的 70\% 毛利（约 \$75 到 \$151）。优惠成本是 \$1 联系费加一个月月费的 20\%（约 \$2.80 到 \$4.60）。只有效应超过约 3.3 个百分点时优惠才回本，能达到的客户很少。
+
+只因为数据是模拟的才存在的列（\cmd{true_mu0}、\cmd{true_cate}、\cmd{true_propensity}）不会出现在智能体能读的任何表里。
+
+\section{数据存储（Data store）}
+\label{sec:store}
+一个 SQLite 文件（\file{artifacts/uplift.db}）存放试验数据、当前用户、打分、待审优惠、联系记录和智能体记忆。SQLite 不需要服务器，Python 自带。智能体发起的读取走只读连接，即使有查询绕过了 SQL 检查也改不了数据：
+
+\snippet{app/data/store.py:Store.query}
+
+\section{实验分析（Experiment analysis）}
+\label{sec:experiment}
+检查顺序很重要。分组坏了或者两组在处理前就不一样，任何效应估计都不可信，流水线在这里就停下。
+
+\subsection{样本比例失衡（SRM）}
+\snippet{app/causal/experiment.py:srm_test}
+卡方检验比较两组人数和计划比例（比例取自 \file{sim.yaml}，没有写死）。业界惯例是 $p < 0.001$ 报警，失衡通常意味着日志或分组有 bug。
+
+\subsection{协变量平衡}
+\snippet{app/causal/experiment.py:standardized_mean_diff}
+SMD 用均值差除以合并标准差。它和 t 检验不同，不会随样本量变大而变小，所以衡量的是差距大到值不值得在意。所有 $|\text{SMD}| < 0.1$ 算通过。
+
+\subsection{平均效应}
+报告两个估计量。Lin（2013）回归调整是在看结果\emph{之前}就定下的主估计量：用处理、中心化的协变量以及它们的交互项回归流失，标准误用 HC2 稳健标准误。在随机试验里它保持一致，通常还能缩窄区间。旁边同时报告普通均值差和 Neyman 标准误。
+
+\snippet{app/causal/experiment.py:ate_lin_adjusted}
+
+\begin{warn}[主结论用哪个估计]
+主结论用 Lin 估计（\RlinEst{} pp，\RlinSigZh），因为它是事先定好的；均值差（\RdimEst{} pp）放在旁边报告。事后挑看起来更好的那个就是挑结果。两者相差不到一个标准误。统计功效也要注意：基线流失 12\%、每组 2.5 万人时，80\% 功效下能检测出的最小效应约为 0.8 pp，所以 0.6 pp 左右的效应在这样的试验里大约只有一半能达到显著。
+\end{warn}
+
+\subsection{分配不随机时}
+在观测数据变体上，流水线把三个估计和真值做对比。交叉拟合的 AIPW 同时用倾向得分模型和两个结果模型，只要其中一部分对，它就无偏。
+
+\snippet{app/causal/experiment.py:aipw_ate}
+
+早先的版本让倾向得分模型沿用增量学习器那套强正则化的 LightGBM 参数。这套参数把 $\hat e(x)$ 往 0.5 拉，少数高风险的对照组客户只拿到大约一半应得的权重，AIPW 偏离真值约 4 个标准误。加权后的平衡检查已经暴露了这个问题（加权后最大 SMD 0.16）。改用普通 logistic 回归、按它预测处理的好坏来选之后，加权最大 SMD 降到 \RsmdAfter，估计为 \RobsAipw{} pp（标准误 \RobsAipwSE），置信区间覆盖真实的 \RtrueATE{} pp。还剩一点负向偏差，因为 logistic 模型和真实分配规则并不完全一样，这里如实报告。
+
+\section{增量学习器（Uplift learners）}
+\label{sec:learners}
+所有学习器接口一样：\cmd{fit(x, t, y)}，其中 $y$ 是是否流失；\cmd{predict(x)} 返回预测的流失\emph{下降量}。分数越大，越应该联系这个客户。
+
+\subsection{基线}
+\textbf{流失风险模型}只用对照组训练，预测的是不发优惠时的流失概率。这是现状，增量模型要打败它。
+
+\textbf{k-means 分群}在标准化特征上聚类，群里每个人都拿这个群的 A/B 差值：
+\snippet{app/causal/learners.py:KMeansUplift}
+
+\textbf{常数 ATE} 给每个人同一个效应。它不能给任何人排序，但它是 PEHE 的合适参照：打不过它的学习器并没有找到客户之间真实的差别。
+
+\subsection{T-learner}
+两个分类器，每组一个，增量就是两者预测之差。简单，但每个模型只看到一半数据，误差不会互相抵消。
+
+\subsection{X-learner}
+\snippet{app/causal/learners.py:XLearner}
+X-learner（Künzel 等，2019）先拟合两个结果模型，再用\emph{另一组}的模型给每个客户补一个效应，把这些补出来的效应对特征回归，最后按倾向得分把两个效应模型加权合并。两组人数不平衡时最有用。在本项目里它的排序最好（第~\ref{sec:results} 节）。
+
+\subsection{因果森林}
+\snippet{app/causal/learners.py:CausalForest}
+econml 的 \cmd{CausalForestDML} 先去掉特征能预测的那部分流失和处理（双重机器学习），再种诚实树（honest trees），在效应不同的地方分裂。随机试验里倾向得分是已知常数，所以用类别先验的 \cmd{DummyClassifier} 就是它的精确模型。
+
+\subsection{IPW 学习器}
+\snippet{app/causal/learners.py:IPWLearner}
+变换结果 $Y^* = y(t - e)/(e(1-e))$ 的期望等于效应，所以任何对 $Y^*$ 拟合的回归器都在估计增量。它无偏但噪声很大：$e = 0.5$ 时每个流失者都变成 $\pm 2$。
+
+\subsection{正则化}
+客户之间真实效应的差别只有约 1.5 pp。用默认的树参数时，第一版 T-learner、X-learner 和 IPW 的 PEHE 是 4.6 到 7.6 pp，比预测 0 还差得多。修正方法是有依据的，而不是调到某个数：用小而浅的树，再从一个四点网格里为每个学习器选参数，选择标准是验证集上的双重稳健损失（第~\ref{sec:benchmark} 节），不需要真实效应。
+
+\snippet{app/causal/learners.py:GRID}
+
+\section{评估指标（Metrics）}
+\label{sec:metrics}
+
+\subsection{PEHE}
+估计效应和真实效应之间的均方根误差，只能在模拟数据上算。
+
+\subsection{Qini}
+按分数排序。对前 $k$ 个人，Qini 曲线计算多留住的人数：实验组留住数减去对照组留住数，对照组按实验组人数缩放。
+\snippet{app/causal/metrics.py:qini_curve}
+Qini 系数是这条曲线和随机投放直线之间的平均差距，再除以实验组人数。
+
+\subsection{真实 Qini}
+在模拟数据上，可以用真实效应代替带噪声的结果：$G(k)$ 是前 $k$ 个人真实 $\tau$ 之和。归一化版本除以完美排序时的值，1 表示完美，0 表示随机，可以为负。
+\snippet{app/causal/metrics.py:true_qini}
+
+\subsection{并列分数}
+k-means 只给出 8 个不同的分数，大批客户分数相同。按行顺序打破并列，结果就会取决于文件怎么排序。这里改为取随机打破并列时的期望：每个并列组内部，累积曲线是组首到组尾的一条直线。
+\snippet{app/causal/metrics.py:_interpolate_ties}
+
+\subsection{双重稳健得分}
+\snippet{app/causal/metrics.py:dr_pseudo_outcome}
+只要结果模型或倾向得分有一个对，$E[\varphi \mid x]$ 就等于真实效应；随机试验里倾向得分已知，所以一定对。DR 损失 $\text{mean}((\varphi - \hat\tau)^2)$ 等于 PEHE$^2$ 加上一个对所有模型都相同的常数，所以不知道 $\tau$ 也能像 PEHE 一样给模型排序。
+
+\section{Bootstrap 置信区间（Bootstrap）}
+\label{sec:bootstrap}
+Bootstrap 只回答一个窄问题：如果换一个同样大小的测试集，观测到的对比会变动多少？模型固定不动，只在测试集上重抽样，而且两组分开抽，组内人数不变。
+\snippet{app/causal/bootstrap.py:stratified_weights}
+结果是一个重抽样计数矩阵，所以每次重复的增量留存是一次矩阵乘法，不用 Python 循环：
+\snippet{app/causal/bootstrap.py:incremental_retained}
+
+\begin{warn}[一个已经修正的错误]
+第一版把 5 个互相重叠的训练/测试划分的 bootstrap 结果混在一起，报告比值 $(I_\text{uplift} - I_\text{risk})/|I_\text{risk}|$ 的中位数。混在一起的集合估计不了任何定义清楚的量，而且 $I_\text{risk}$ 接近 0 时比值会爆炸（区间从 $-354\%$ 到 $+1382\%$）。现在的版本对观测读数报告绝对差值，主结论来自相互独立的模拟。
+\end{warn}
+
+\section{基准测试（Benchmark）}
+\label{sec:benchmark}
+30 次中的每一次，基准测试都重新模拟 5 万个用户，按 50/20/30 分成训练、验证、测试集，在训练集上拟合所有模型，在测试集上打分。
+
+\snippet{app/causal/benchmark.py:fit_models}
+
+主模型（因果森林）在任何运行之前就写在 \file{base.yaml} 里，所以主结论不涉及根据数据的挑选。旁边另报告按验证集 DR 损失的选择，用一个标准误规则，差得不多时退回主模型（各次模拟的选择次数：\RdrChoices）。
+
+主结论比较 20\% 覆盖率下的真实策略价值。各次模拟相互独立，它们之间的离散程度就是有效的不确定性度量，包含训练和测试两方面的噪声。每次模拟的相对收益是主模型的真实策略价值除以风险排序的，再减 1。主结论是这些相对收益的中位数，区间来自对模拟次数的 bootstrap 重抽样。风险排序的真实价值总是明显大于 0，所以这个比值是稳定的。旁边也报告总和之比：
+\snippet{app/causal/benchmark.py:median_with_ci}
+\snippet{app/causal/benchmark.py:ratio_of_totals}
+
+\begin{table}[h]
+\centering\small
+\begin{tabular}{lrrrr}
+\toprule
+模型 & PEHE (pp) & 真实 Qini（归一化） & 20\% 覆盖的策略价值 & 净价值策略 (\$) \\
+\midrule
+流失风险 & -- & \RqiniRisk & \RpolRisk & -- \\
+k-means & \RpeheKmeans & \RqiniKmeans & \RpolKmeans & \RnetKmeans \\
+常数 ATE & \RpeheConst & \RqiniConst & \RpolConst & \RnetConst \\
+T-learner & \RpeheTl & \RqiniTl & \RpolTl & \RnetTl \\
+X-learner & \RpeheXl & \RqiniXl & \RpolXl & \RnetXl \\
+因果森林 & \RpeheCf & \RqiniCf & \RpolCf & \RnetCf \\
+IPW & \RpeheIpw & \RqiniIpw & \RpolIpw & \RnetIpw \\
+Oracle（真实 $\tau$） & 0 & 1.00 & \RpolOracle & \RnetOracle \\
+随机 & -- & \RqiniRandom & \RpolRandom & -- \\
+\bottomrule
+\end{tabular}
+\caption{\Rdraws{} 次模拟的均值。策略价值是每 3{,}000 次联系多留住的人数。净价值策略只联系预测净价值为正的客户，报告他们的真实净价值。}
+\end{table}
+
+\section{方法选择器（Estimator selector）}
+\label{sec:selector}
+同一套流程遇到不同样子的数据时也应该做出合理选择。\cmd{profile_data} 记录关键事实；\cmd{select} 按写好的规则选择，每条规则附带理由，智能体可以解释，审核人可以检查。
+\snippet{app/causal/selector.py:select}
+
+分配是不是随机的，从数据本身看不出来，所以 \cmd{design} 由数据的负责人传入。第~\ref{sec:real} 节展示这些规则在三个公开数据集上的表现。
+
+\section{投放策略（Targeting policy）}
+\label{sec:policy}
+\snippet{app/causal/policy.py:rank_by_net_value}
+$\hat\tau \le 0$ 的客户无论风险多高都不发优惠。净价值为正的客户比预算少时，就少发；花光预算不是目标。
+
+\section{真实数据集（Real datasets）}
+\label{sec:real}
+三个公开的增量数据集用来检验选择器。它们不在仓库里，下载方法见操作手册。每个读取函数都把文件转成同一格式，我们希望变多的结果统一叫 \cmd{good}（留存、访问）。
+\snippet{scripts/run_real_benchmarks.py:evaluate}
+
+{\small
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{3.6cm}LL@{}}
+\toprule
+数据集 & 选择器选了什么、为什么 & 留出集 Qini（95\% CI） \\
+\midrule
+Orange 电信流失（Verhelst 等，2023），11{,}896 行，76\% 处理，流失率 3.4\% & X-learner、因果森林、IPW；结果稀少，去掉 T-learner；没有价值数据，按效应排序 & 没有模型胜过随机，所有区间都含 0 \\
+Hillstrom 邮件（2008），64{,}000 行，3 组 & 四个学习器全部可用，每个处理组单独对对照组建模 & 女装邮件：因果森林 $+0.0072$（$+0.0041$, $+0.0101$），X-learner $+0.0072$，T-learner $+0.0066$。男装邮件：都不胜过随机 \\
+Criteo 广告（Diemert 等，2018），1398 万行中抽 70{,}086 行，85\% 处理 & 按全表规模去掉森林；结果稀少去掉 T-learner；剩 X-learner 和 IPW & X-learner $+0.0032$（$-0.0001$, $+0.0062$），边缘 \\
+\bottomrule
+\end{tabularx}}
+
+\section{打分器（Scorer bundle）}
+\label{sec:scorer}
+上线服务和智能体都不需要知道模型里面是哪个学习器，只调用一个方法：
+\snippet{app/causal/scorer.py:UpliftScorer.score}
+打分器用 joblib 保存，并和训练数据、配置的哈希值一起记录到 MLflow。
+
+% =====================================================================
+\part{智能体系统}
+
+\section{智能体状态（Agent state）}
+\label{sec:state}
+LangGraph 在节点之间传递一个字典，每个节点只返回它改动的键。服务（数据库、SQL、知识库、记忆、模型）每次运行构建一次后注入，测试可以换成数据库副本。
+\snippet{archive/agents_archive/state.py:Deps}
+
+\section{智能体图（Agent graph）}
+\label{sec:graph}
+\snippet{archive/agents_archive/graph.py:build_graph}
+条件边决定路由。方法类问题从 SQL 直接到检索再到报告。投放请求要经过策略和审核。审核之后：通过就把名单存为待审批；有可修复问题就退回策略智能体（最多两次）；有阻断问题就结束并说明原因。
+\snippet{archive/agents_archive/graph.py:after_review}
+
+\section{记忆智能体（Memory agent）}
+\label{sec:memory-agent}
+运行开始时，记忆智能体载入最近几次运行、审核人反馈和冷却名单（30 天内联系过的客户）。之前审核人排除的客户，这次也排除。运行结束时保存一条简短摘要。
+\snippet{archive/agents_archive/memory_agent.py:load_memory}
+
+\section{SQL 智能体（SQL agent）}
+\label{sec:sql-agent}
+\snippet{archive/agents_archive/sql_agent.py:run_sql_agent}
+每种意图对应若干命名查询。参数由驱动绑定，从不拼进 SQL 文本。
+
+\section{ML 智能体（ML agent）}
+\label{sec:ml-agent}
+\snippet{archive/agents_archive/ml_agent.py:run_ml_agent}
+ML 智能体在请求过程中不训练模型，训练属于定时流水线。它读取实验报告、给数据画像、运行选择器，并附上冠军模型的版本和基准测试主结论。
+
+\section{RAG 智能体（RAG agent）}
+\label{sec:rag-agent}
+\snippet{archive/agents_archive/rag_agent.py:run_rag_agent}
+检索语句把问题和 ML 智能体的发现（所选方法和警告）拼在一起，引用的规则就和当前情况对得上。每条结果都带着文件名和小节标题。这个节点不直接读文件，而是调用大模型插件（第~\ref{sec:llm-plugins} 节）。没有启用插件时，它返回空结果，图照常运行。
+
+\section{策略智能体（Policy agent）}
+\label{sec:policy-agent}
+\snippet{archive/agents_archive/policy_agent.py:run_policy_agent}
+排除名单有三个来源：冷却名单、以前的审核反馈、本次审核人加的约束。
+
+\section{审核智能体（Reviewer agent）}
+\label{sec:reviewer}
+\snippet{archive/agents_archive/reviewer_agent.py:review}
+阻断问题表示证据不可信：SRM 或平衡检查没过、所用方法不在选择器允许范围内、模型排序不比随机好。可修复问题针对单个优惠：效应为负、净价值为负、在冷却期、重复、超出预算。每份名单最后仍要人通过 API 审批（第~\ref{sec:api} 节）。
+
+\section{报告（Report）}
+\label{sec:report}
+\snippet{archive/agents_archive/report.py:run_report}
+简报来自模板，只使用状态里的数字。可选的大模型只能改写措辞。
+
+\section{文本提供方（Providers）}
+\label{sec:providers}
+确定性提供方用关键词规则路由、用模板生成文字，所以测试和 CI 不需要联网。可选的 Claude 提供方只改写叙述，而且它写出的每个数字都必须已经在模板里出现：
+\snippet{archive/agents_archive/providers.py:numbers_match}
+\snippet{archive/agents_archive/providers.py:ClaudeProvider.narrate}
+模型拒绝、加了新数字或者没装 SDK 时，都改用模板文字。
+
+\section{SQL 服务（SQL service）}
+\label{sec:sql}
+\snippet{app/services/sql_service.py:check_sql}
+自由 SQL（只来自可选的大模型路径）必须是一条不含写操作关键词的 SELECT，然后在只读连接上执行。测试会尝试 \cmd{DROP}、多条语句、\cmd{UPDATE} 和 \cmd{PRAGMA}。
+
+\section{知识检索（Knowledge retrieval）}
+\label{sec:rag}
+\snippet{app/services/knowledge.py:KnowledgeBase.search}
+知识库是 \file{docs/tech knowledge} 里的 markdown 文件，按 \cmd{\#\#} 标题切块（约 85 块）。写作规则文件（\file{AGENTS.md}、\file{CLAUDE.md}）不进索引。这个规模用 TF-IDF 加余弦相似度就够了，不需要向量模型。索引同时用词项和字符 n-gram：词项能匹配 ``X-learner'' 这类英文名称，字符 n-gram 能匹配词与词之间没有空格的中文。已知限制：基于词的分数分不清离题问题和弱匹配，所以 ``Tell me a joke'' 这样的问题仍会返回最接近的卡片。
+
+\section{大模型插件（LLM plugins）}
+\label{sec:llm-plugins}
+语言部分（RAG 节点、对话叙述、\file{app/agents/language.py} 里的轮次解释器）从 \file{app/llm} 的上下文插件取背景文字。插件有一个名字和一个 \cmd{retrieve(query, k)} 方法，返回带引用的段落。RAG 是内置插件。启用哪些插件在 \file{configs/base.yaml} 里设置（\cmd{llm.plugins: [rag]}），也可以用 \cmd{UPLIFT\_LLM\_PLUGINS} 设置（\cmd{none} 表示全部关闭）。
+\snippet{app/llm/plugins.py:PluginSet}
+\snippet{app/llm/plugins.py:load_plugins}
+插件加载失败或运行出错时，会记一条警告并跳过，回答仍然来自轮次记录和模板。RAG 插件的索引会一直复用，直到某张卡片改动：
+\snippet{app/llm/rag.py:RagPlugin}
+要加别的来源（例如检索以往的活动简报），用 \cmd{register\_plugin(name, factory)} 注册，再写进 \cmd{llm.plugins}。大模型提供方写叙述时，对话智能体会把检索到的段落和事实一起传过去；第~\ref{sec:providers} 节的数字校验仍然有效。
+
+\section{记忆（Memory）}
+\label{sec:memory}
+\snippet{app/services/memory.py:MemoryService.recently_contacted}
+只有人工批准活动之后才记录联系。这样冷却期才真实：被驳回的名单不会让这些客户下个月被挡住。
+
+% =====================================================================
+\part{工程化}
+
+\section{流水线（Pipeline）}
+\label{sec:pipeline}
+每一步都是普通函数，命令行、测试和 Airflow 跑的是同一份代码。
+\snippet{pipelines/run_pipeline.py:step_generate}
+\snippet{pipelines/run_pipeline.py:step_analyze}
+试验没通过 SRM 或平衡检查时，\cmd{step_analyze} 会抛错，后面所有步骤都停止。
+
+\section{质量闸门（Quality gates）}
+\label{sec:gates}
+\snippet{pipelines/gates.py:evaluate_gates}
+这些是第一次完整运行前写好的合理性检查，不是显著性检验，也不是看了结果再定的目标。策略价值闸门比较的是多次模拟的均值。更严格的规则（收益置信区间下界大于 0）现在也能过（\RgainAbsLo{} 人），但不作为闸门。
+
+\section{MLflow 注册表（MLflow registry）}
+\label{sec:registry}
+\snippet{app/services/registry.py:log_and_register}
+每次运行都记录参数、指标、打分器文件和基准报告。新版本只有在闸门全部通过时才拿到 \cmd{champion} 别名；旧冠军保留 \cmd{previous_champion} 别名。回滚就是交换这两个别名：
+\snippet{app/services/registry.py:rollback}
+服务加载 \cmd{models:/uplift_scorer@champion}，MLflow 连不上时退回本地文件。所有依赖模型的 API 响应都会带上版本号。
+
+\section{API}
+\label{sec:api}
+FastAPI 服务提供健康检查、模型信息、重载、实验和基准报告、打分、简单排序、完整智能体，以及活动审批。审批接口就是人工那一步：
+\snippet{archive/agents_archive/legacy/api/campaign_endpoints.py:campaign_decision}
+
+\section{界面（UI）}
+\label{sec:ui}
+\file{app/ui/streamlit_app.py} 有四个标签页。\emph{Experiment} 显示 SRM、平衡、两个 ATE 估计和观测数据对比。\emph{Benchmark} 显示主结论、指标表和 Qini 曲线（观测或真实）。\emph{Targeting} 有预算滑块，对比同样规模的增量名单和风险名单。\emph{Agent} 运行智能体，显示简报、审核结果和执行轨迹。
+
+\section{Docker}
+\label{sec:docker}
+同一个镜像用于 API、界面、流水线任务和 MLflow 服务器。先装依赖再复制代码，改代码不会重装包。
+\lstinputlisting[language=bash,numbers=none,title={\texttt{infra/docker/Dockerfile}}]{../../infra/docker/Dockerfile}
+
+\section{Airflow}
+\label{sec:airflow}
+\snippet{archive/retention_workflow/uplift_pipeline.py:uplift_retention_weekly}
+DAG 每周一运行。每个任务调用一个流水线步骤，DAG 本身不含逻辑，直接跑这些步骤就能测试它。
+
+\section{持续集成（CI）}
+\label{sec:ci}
+\lstinputlisting[language=bash,numbers=none,title={\texttt{.github/workflows/ci.yml}}]{../../.github/workflows/ci.yml}
+CI 依次运行代码检查、测试、小规模流水线（3 次模拟、100 棵树），任何闸门失败就失败，然后运行智能体评测并演练一次回滚。本地测试共 70 个；测试目录按要求不放进公开仓库，所以在 GitHub 上那一步会显示已跳过。
+
+\section{智能体评测（Agent evaluation）}
+\label{sec:eval}
+\file{archive/agents_archive/legacy/evals/golden_cases.json} 里有 9 个标准用例：两种预算的投放、试验问题、两个方法问题、单客户查询、活动批准后的冷却期，以及两个审核人必须拦下的人为注入错误。每个用例都在数据库副本上运行，评测不会改动真实的优惠和记忆。
+\snippet{archive/agents_archive/legacy/pipelines/agent_eval.py:check}
+其中一项检查用到模拟的隐藏真值：智能体选中的客户，真实效应必须高于当前用户的平均水平。
+
+% =====================================================================
+\part{串起来}
+
+\section{一个客户的旅程}
+以当前客户群里的 42 号客户为例，月费 \$\RexFee（客户价值 \$\RexValue，优惠成本 \$\RexCost）。
+\begin{enumerate}
+\item 流水线用冠军因果森林给这批客户打分：流失风险 \RexRisk\%，预测流失下降 \RexTau{} pp。
+\item 净价值 $=$ 预测下降 $\times$ 价值 $-$ 成本 $=$ \RexNet{} 美元。
+\item 策略智能体只考虑预测效应为正、净价值为正的客户。
+\item 直接问（\cmd{python -m scripts.ask_agent "Should we send an offer to customer 42?"}），智能体走客户查询路径，查到分数，检索优惠规则，回答“\RexDecisionZh”。
+\end{enumerate}
+
+\section{局限和下一步}
+\begin{itemize}
+\item \textbf{一切建立在模拟器上。}30 次模拟的区间只覆盖这个模拟器内部的噪声，不覆盖“模拟器像不像真实业务”这个疑问。真实数据上的结果更弱，也更参差。
+\item \textbf{个人效应估得不准。}分数用来排序，不要当成对每个客户的精确承诺。
+\item \textbf{净价值很脆弱。}用 2.5 万行训练时，净价值策略平均亏钱；用 5 万行训练时，一批客户赚了 \RtrueNet{} 美元。更大的试验、更便宜的优惠或更精准的人群都会改变这笔账。
+\item \textbf{下一步}：双重稳健学习器（DR-learner）、按十分位校准 $\hat\tau$、预算节奏控制，以及对增量策略本身做一次留出 A/B 试验（这是在真实客户上确认收益的唯一办法）。
+\end{itemize}
+
+\section{自测题}
+\begin{enumerate}
+\item 为什么按流失风险排序会把优惠发给铁定流失的人？\emph{答：不发优惠时风险高，并不说明优惠能改变结果；铁定流失的人风险最高、效应为零。}
+\item 为什么主结论用 Lin 估计而不是均值差？\emph{答：它是事先定好的；事后挑看起来更好的那个就是挑结果。}
+\item 真实数据上能算 Qini 吗？PEHE 呢？\emph{答：Qini 能，它只用观测结果；PEHE 不能，它需要真实效应。}
+\item 为什么 DR 损失和 PEHE 给模型的排序一样？\emph{答：它的期望是 PEHE$^2$ 加一个所有模型共有的常数。}
+\item 观测读数的 bootstrap 区间漏掉了什么？\emph{答：训练噪声和模型选择，因为模型是固定的。}
+\item 为什么批准之后才记录联系？\emph{答：这样被驳回的名单不会让客户进入冷却期。}
+\end{enumerate}
+
+\appendix
+\section{术语表}
+\begin{tabularx}{\textwidth}{@{}lL@{}}
+\toprule
+ATE & 平均处理效应：所有客户效应的平均。 \\
+CATE、增量、$\tau(x)$ & 条件平均处理效应：特征为 $x$ 的客户的效应。 \\
+SRM & 样本比例失衡：两组人数和计划不符。 \\
+SMD & 标准化均值差：某个特征在两组间的差距。 \\
+倾向得分 $e(x)$ & 给定特征时收到优惠的概率。 \\
+IPW / AIPW & （增强）逆概率加权，AIPW 是双重稳健的。 \\
+PEHE & 估计效应的均方根误差。 \\
+Qini & 排序指标：投放前 $k$ 个人比随机多出的结果数。 \\
+策略价值 & 一条投放规则多留住的人数。 \\
+净价值 & $\hat\tau \times$ 价值 $-$ 成本。 \\
+pp & 百分点。 \\
+\bottomrule
+\end{tabularx}
+
+\section{参考文献}
+\begin{itemize}
+\item Athey, S., Tibshirani, J., Wager, S. (2019). Generalized random forests. \emph{Annals of Statistics}.
+\item Athey, S., Imbens, G. (2016). Recursive partitioning for heterogeneous causal effects. \emph{PNAS}.
+\item Künzel, S., Sekhon, J., Bickel, P., Yu, B. (2019). Metalearners for estimating heterogeneous treatment effects using machine learning. \emph{PNAS}.
+\item Lin, W. (2013). Agnostic notes on regression adjustments to experimental data. \emph{Annals of Applied Statistics}.
+\item Radcliffe, N. (2007). Using control groups to target on predicted lift. \emph{Direct Marketing Analytics Journal}.
+\item Kennedy, E. (2023). Towards optimal doubly robust estimation of heterogeneous causal effects. \emph{Electronic Journal of Statistics}.
+\item Kohavi, R., Tang, D., Xu, Y. (2020). \emph{Trustworthy Online Controlled Experiments}. Cambridge University Press（SRM）.
+\item Diemert, E., Betlei, A., Renaudin, C., Amini, M.-R. (2018). A large scale benchmark for uplift modeling. \emph{AdKDD}.
+\item Hillstrom, K. (2008). MineThatData E-Mail Analytics and Data Mining Challenge.
+\item Verhelst, T., et al.\ (2023). A churn prediction dataset from the telecom sector: a new benchmark for uplift modeling.
+\end{itemize}
+
+\section{常用命令}
+\begin{shell}
+python -m pipelines.run_pipeline                       # full run (about 7 minutes)
+python -m pipelines.run_pipeline --steps analyze,gates # selected steps
+python -m scripts.ask_agent "Plan this month's retention campaign." --trace
+python -m scripts.run_real_benchmarks                  # needs data/external
+python -m scripts.rollback_model --status
+python -m pipelines.agent_eval
+python docs/tools/build_manuals.py
+\end{shell}
+
+\end{document}

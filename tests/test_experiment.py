@@ -6,6 +6,7 @@ from app.causal.experiment import (
     ate_diff_in_means,
     ate_ipw,
     ate_lin_adjusted,
+    balance_table,
     srm_test,
     standardized_mean_diff,
 )
@@ -27,6 +28,17 @@ def test_smd_detects_shift():
     x = pd.DataFrame({"a": np.r_[np.zeros(100), np.ones(100)] + np.random.default_rng(0).normal(size=200)})
     t = np.r_[np.zeros(100), np.ones(100)]
     assert standardized_mean_diff(x, t)["a"] > 0.5
+
+
+def test_balance_table_matches_hand_formula():
+    x = pd.DataFrame({"a": [1.0, 2.0, 3.0, 4.0, 10.0, 12.0]})
+    t = np.array([1, 1, 1, 0, 0, 0])
+    tab = balance_table(x, t)
+    xt, xc = np.array([1.0, 2.0, 3.0]), np.array([4.0, 10.0, 12.0])
+    pooled_sd = np.sqrt((xt.var(ddof=1) + xc.var(ddof=1)) / 2)
+    assert tab.loc["a", "mean_treatment"] == 2.0
+    assert tab.loc["a", "mean_control"] == xc.mean()
+    assert np.isclose(tab.loc["a", "smd"], (xt.mean() - xc.mean()) / pooled_sd)
 
 
 def test_ate_ci_covers_truth_on_large_sample(sim_cfg):

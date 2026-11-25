@@ -1,0 +1,91 @@
+"""Read the experiment registry, explain evidence, and preview cohort decisions."""
+
+from __future__ import annotations
+
+import pandas as pd
+from fastapi import APIRouter, HTTPException
+from fastapi.responses import PlainTextResponse
+from pydantic import BaseModel, Field
+
+from app.agents.explain import explain
+from app.agents.ml_workflow import experiments_root, registry, score_release
+from app.agents.record import active_release, list_releases, read_json, release_folder, verify
+
+router = APIRouter(prefix="/rounds", tags=["Rounds"])
+
+
+class ExplainRequest(BaseModel):
+    question: str = Field(min_length=1, max_length=2000)
+    experiment: str | None = None
+    release: str | None = None
+
+
+class CohortRequest(BaseModel):
+    cutoff: str
+    rows: list[dict] = Field(min_length=1, max_length=50_000)
+    release: str | None = None
+
+
+def _folder(experiment: str, release: str):
+    try:
+        path = release_folder(experiments_root(), experiment, release)
+    except ValueError as exc:
+        raise HTTPException(404, "Round not found.") from exc
+    if not (path / "manifest.json").is_file():
+        raise HTTPException(404, "Round not found.")
+    return path
+
+
+def _record_artifact(experiment: str, release: str, name: str):
+    path = _folder(experiment, release)
+    try:
+        verify(path, (name,))
+    except (ValueError, OSError, KeyError) as exc:
+        raise HTTPException(409, "Round evidence failed verification.") from exc
+    return path / name
+
+
+@router.get("")
+def experiments():
+    root = experiments_root()
+    return {"experiments": [{"id": key, "name": spec.name, "simulation": spec.simulation,
+                             "primary": spec.primary, "releases": [p.name for p in list_releases(root, key)],
+                             "active_release": active_release(root, key)}
+                            for key, spec in registry().items()]}
+
+
+@router.post("/explain")
+def explain_round(req: ExplainRequest):
+    if (req.experiment is None) != (req.release is None):
+        raise HTTPException(422, "Provide both experiment and release to explain a specific round.")
+    path = _folder(req.experiment, req.release) if req.experiment and req.release else None
+    try:
+        return explain(experiments_root(), req.question, folder=path)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+@router.post("/{experiment}/score")
+def score_round(experiment: str, req: CohortRequest):
+    if experiment not in registry():
+        raise HTTPException(404, "Experiment not registered.")
+    release = req.release or active_release(experiments_root(), experiment)
+    if release is None:
+        raise HTTPException(409, "No active release. Specify an explicit release for preview scoring.")
+    try:
+        result = score_release(_folder(experiment, release), req.rows, pd.Timestamp(req.cutoff))
+    except FileNotFoundError as exc:
+        raise HTTPException(409, "The release has no verified model.") from exc
+    except (ValueError, KeyError, TypeError) as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return {**result, "preview": req.release is not None}
+
+
+@router.get("/{experiment}/{release}")
+def round_record(experiment: str, release: str):
+    return read_json(_record_artifact(experiment, release, "round.json"))
+
+
+@router.get("/{experiment}/{release}/report", response_class=PlainTextResponse)
+def round_report(experiment: str, release: str):
+    return _record_artifact(experiment, release, "report.md").read_text(encoding="utf-8")

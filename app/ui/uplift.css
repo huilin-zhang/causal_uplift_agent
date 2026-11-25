@@ -251,8 +251,6 @@
 .uplift-stages li, .uplift-legend > span { display: inline-flex; align-items: center; gap: 8px; }
 .uplift-stages li { font-size: 13px; line-height: 20px; }
 .uplift-library .uplift-mark { width: 20px; height: 20px; border-radius: 4px; font-size: 12px; }
-[data-testid="stMainBlockContainer"] .uplift-results { margin: 0; padding-left: 18px; }
-[data-testid="stMainBlockContainer"] .uplift-results li { font-size: 14px; }
 .uplift-legend {
   display: flex;
   flex-wrap: wrap;
@@ -603,3 +601,41 @@
   [data-testid="stMainBlockContainer"] :is(.st-key-proposal_run_columns,.st-key-proposal_setup_columns,.st-key-proposal_plan_columns)
     > [data-testid="stLayoutWrapper"] > [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] { flex: 1 1 100%; max-width: none; }
 }
+
+/* Stage rail: native buttons, so switching stages reruns only the stage fragment. */
+.st-key-stage_rail { background: #fff; border: 1px solid #dde1e7; border-radius: 12px; padding: 8px 12px 12px; gap: 2px; }
+[data-testid="stMainBlockContainer"] .st-key-stage_rail .stButton button {
+  justify-content: flex-start;
+  min-height: 52px;
+  padding: 8px 10px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: #14171c;
+  background: transparent;
+  text-align: start;
+}
+[data-testid="stMainBlockContainer"] .st-key-stage_rail .stButton button:hover { background: #f1f3f6; }
+[data-testid="stMainBlockContainer"] .st-key-stage_rail .stButton button[kind="primary"] { border-color: #2350d8; background: #eef2fd; }
+.st-key-stage_rail .stButton :is(button > div, [data-has-shortcut]) { width: 100%; justify-content: flex-start; }
+[data-testid="stMainBlockContainer"] .st-key-stage_rail .stButton p { text-align: start; font-size: 12px; font-weight: 400; color: #5a6270; }
+[data-testid="stMainBlockContainer"] .st-key-stage_rail .stButton strong { font-size: 14px; font-weight: 600; color: #14171c; }
+.st-key-stage_rail .stButton [data-testid="stIconMaterial"] { font-size: 20px; color: #8a93a3; }
+.st-key-stage_rail :is([class*="st-key-rail_pass_"], [class*="st-key-rail_recorded_"], [class*="st-key-rail_advance_"]) [data-testid="stIconMaterial"] { color: #1e7a46; }
+.st-key-stage_rail :is([class*="st-key-rail_fail_"], [class*="st-key-rail_revert_"]) [data-testid="stIconMaterial"] { color: #c23b3b; }
+.st-key-stage_rail :is([class*="st-key-rail_wait_"], [class*="st-key-rail_hold_"], [class*="st-key-rail_open_"], [class*="st-key-rail_investigate_"]) [data-testid="stIconMaterial"] { color: #a86f00; }
+.st-key-stage_rail .phase { padding: 10px 4px 4px; }
+
+/* Stage reports */
+.stage-lead { margin: 0; font-size: 14px; line-height: 21px; color: #2a303a; max-width: 900px; }
+.stage-section { margin: 14px 0 0; }
+.stage-section + .stage-note { margin-top: 2px; }
+.definition { padding: 14px 16px; border-radius: 10px; background: #eef2fd; border: 1px solid #c9d5f6; }
+.definition b { font-size: 14px; }
+.definition p { margin: 6px 0 0; font-size: 15px; line-height: 23px; color: #14171c; }
+.review-box { padding: 14px 16px; border-radius: 10px; border: 1px solid; }
+.review-box b { font-size: 15px; }
+.review-box p { margin: 6px 0 0; font-size: 14px; line-height: 21px; }
+.review-pass { background: #ecf7f0; border-color: #8cc9a5; }
+.review-wait { background: #fff7e0; border-color: #e0b54a; }
+.review-fail { background: #fdeeee; border-color: #e39a9a; }
+.uplift-header nav { display: flex; gap: 18px; }

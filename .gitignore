@@ -9,7 +9,7 @@ __pycache__/
 work/
 .env
 
-# Everything the pipeline generates can be rebuilt with `python -m pipelines.run_pipeline`.
+# Everything the pipeline generates can be rebuilt with `python -m archive.run_pipeline_archive`.
 # Keep only the small summary report that the README quotes.
 artifacts/**
 !artifacts/reports/
@@ -18,23 +18,28 @@ mlruns/
 mlartifacts/
 *.db
 
+# Each run's generated data and results. Rebuild with python -m pipelines.run_pipeline run <experiment> ...
+experiments/*/data/*/
+experiments/*/results/*/
+experiments/*/.building-*/
+
 # External datasets: large and under their own licences. Download per the manual.
 data/external/
 *.csv.gz
 *.parquet
 
 # LaTeX build files (the compiled PDFs are kept)
-docs/manual/**/*.aux
-docs/manual/**/*.log
-docs/manual/**/*.out
-docs/manual/**/*.toc
-docs/manual/**/*.fls
-docs/manual/**/*.fdb_latexmk
-docs/manual/**/*.xdv
-docs/manual/**/*.synctex*
-docs/manual/**/*latex*.fls
-docs/manual/**/_minted*/
-docs/manual/generated/
+archive/manual/**/*.aux
+archive/manual/**/*.log
+archive/manual/**/*.out
+archive/manual/**/*.toc
+archive/manual/**/*.fls
+archive/manual/**/*.fdb_latexmk
+archive/manual/**/*.xdv
+archive/manual/**/*.synctex*
+archive/manual/**/*latex*.fls
+archive/manual/**/_minted*/
+archive/manual/generated/
 
 # OS and editors
 .DS_Store
@@ -44,3 +49,6 @@ desktop.ini
 .vscode/*
 !.vscode/settings.json
 !.vscode/tasks.json
+
+# Old run outputs moved out of artifacts/ (generated, large; were never committed)
+archive/rounds_*/

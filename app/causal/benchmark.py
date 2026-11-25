@@ -19,6 +19,7 @@ of the same comparison would be. Code guide: section "Benchmark" (sec:benchmark)
 
 from __future__ import annotations
 
+import logging
 import time
 from typing import Any
 
@@ -178,7 +179,8 @@ def median_with_ci(values, reps: int = 2000, seed: int = 0) -> dict[str, float]:
     return {"median": float(np.median(v)), "ci_low": float(lo), "ci_high": float(hi), "n_draws": int(len(v))}
 
 
-def run_benchmark(n: int, base_seed: int, sim: dict, cfg: dict, log=print) -> dict[str, Any]:
+def run_benchmark(n: int, base_seed: int, sim: dict, cfg: dict, log=None) -> dict[str, Any]:
+    log = log or logging.getLogger(__name__).info
     draws = []
     for d in range(cfg["n_draws"]):
         start = time.perf_counter()

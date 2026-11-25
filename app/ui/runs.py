@@ -5,39 +5,33 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from functools import lru_cache
 from pathlib import Path
 
-from app.core.config import ROOT
+from app.agents.catalog import experiments_root, plan_doc_path, plan_path, registry
+from app.agents.record import data_folder, list_releases, read_json, verify
 from app.data.store import Store
-from app.rounds.evidence import list_releases, read_json, verify
-from app.rounds.runner import registry, release_root
 
 STAGES = (
-    "User Snapshot", "Treatment", "Data Diagnostics", "Estimate", "Evaluate", "Policy",
-    "Budget Optimise", "Online Policy Test", "Version Control & Evidence", "Update User Snapshot",
-    "Production Monitoring",
+    "ETL", "Treatment", "Data Diagnose", "Estimate", "Evaluate", "Policy",
+    "Budget Optimize", "Online Test", "Record", "Monitor",
 )
-SHORT_STAGES = (
-    "User Snapshot", "Treatment", "Diagnostics", "Estimate", "Evaluate", "Policy",
-    "Budget Optimise", "Online Test", "Version Control", "Update Snapshot", "Monitoring",
+SHORT_STAGES = STAGES
+PHASES = ("Data", "Data", "Data", "Model", "Model", "Decide", "Decide", "Deploy", "Deploy", "Deploy")
+STAGE_HANDOFFS = (  # (input, output) of each stage
+    ("Source tables, or the simulator for a simulated experiment", "Point-in-time user snapshots"),
+    ("User snapshot and experiment plan", "Experiment results: assignments, deliveries and outcomes"),
+    ("Assignments, covariates and outcomes", "Sample balance and data-quality checks"),
+    ("Checked sample and analysis plan", "Effect estimates with uncertainty"),
+    ("Effect estimates and held-out data", "Scorecard: accuracy, ranking, calibration and value"),
+    ("Estimated uplift and eligibility rules", "Candidate targeting policy"),
+    ("Candidate policy and budget", "Ranked audience within the offer cap"),
+    ("Candidate policy, baseline and traffic plan", "Randomized policy test readout"),
+    ("Plan, reports, review decisions and post-test outcomes", "Versioned evidence and a refreshed user snapshot"),
+    ("Refreshed snapshot, online evidence and thresholds", "Feature drift and response log"),
 )
-PHASES = ("Data", "Data", "Data", "Model", "Model", "Decide", "Decide", "Deploy", "Deploy", "Deploy", "Deploy")
-STAGE_HANDOFFS = (
-    ("Experimenter", "Eligibility rules and source data", "Versioned user snapshot"),
-    ("Experimenter", "User snapshot and intervention plan", "Treatment and control assignments"),
-    ("Auditor", "Assignments, covariates and outcomes", "Sample balance and data-quality checks"),
-    ("Estimator", "Checked sample and analysis plan", "Effect estimates with uncertainty"),
-    ("Evaluator", "Effect estimates and holdout data", "Model and ranking benchmarks"),
-    ("Targeter", "Estimated uplift and eligibility rules", "Candidate targeting policy"),
-    ("Allocator", "Candidate policy and budget", "Ranked audience within the offer cap"),
-    ("Tester", "Candidate policy, baseline and traffic plan", "Randomized policy test readout"),
-    ("Recorder", "Plan, reports and review decisions", "Versioned evidence"),
-    ("Monitor", "Outcomes, contacts and monitoring rules", "Refreshed user snapshot"),
-    ("Monitor", "Refreshed snapshot, online evidence and thresholds", "Feature drift and response log"),
-)
-RECORD_STAGES = ("User snapshot", "Treatment", "Data diagnostics", "Estimator", "Evaluator", "Policy",
-                 "Budget optimizer", "Online policy test", "Version control and evidence",
-                 "Update user snapshot", "Production monitoring")
+RECORD_STAGES = ("ETL", "Treatment", "Data diagnose", "Estimate", "Evaluate", "Policy", "Budget optimize",
+                 "Online test", "Record", "Monitor")
 STATUS = {
     "pass": ("✓", "Passed"),
     "fail": ("×", "Failed"),
@@ -69,11 +63,25 @@ class Run:
     arms: str = ""
     metadata: tuple[tuple[str, str], ...] = ()
     report_note: str = ""
-    folder: Path | None = None
+    folder: Path | None = None  # results folder of a recorded run
     record: dict | None = None
+    data: Path | None = None  # data folder of a recorded run
 
 
-def library_runs(store: Store, docs: Path) -> list[Run]:
+@lru_cache(maxsize=64)
+def _record(folder: Path, mtime: int) -> dict:
+    """Verified round.json, cached per folder and modification time."""
+    verify(folder, ("round.json",))
+    return read_json(folder / "round.json")
+
+
+def _plan_shown(spec) -> Path:
+    """plan.md (generated from plan.yaml) when it exists, otherwise plan.yaml itself."""
+    doc = plan_doc_path(spec)
+    return doc if doc.is_file() else plan_path(spec)
+
+
+def library_runs(store: Store, experiments: Path) -> list[Run]:
     runs = []
     if "ui_run_plans" in store.tables():
         rows = store.query("SELECT * FROM ui_run_plans ORDER BY updated_at DESC")
@@ -85,18 +93,17 @@ def library_runs(store: Store, docs: Path) -> list[Run]:
             runs.append(Run(
                 row.run_id, plan["treatment"] or "Unspecified", plan["name"] or "Untitled run",
                 "Plan frozen" if row.frozen else "Planning",
-                pending + (("recorded" if row.frozen else "open"), "idle", "idle"),
+                pending + (("recorded" if row.frozen else "open"), "idle"),
                 row.updated_at[:10], draft=plan,
             ))
 
-    root = release_root()
+    root = experiments_root()
     for key, spec in registry().items():
         metadata = (("Outcome", spec.primary), ("Evidence", "Simulated" if spec.simulation else "Observed"))
         paths = list_releases(root, key)
         for folder in paths:
             try:
-                verify(folder, ("round.json",))
-                record = read_json(folder / "round.json")
+                record = _record(folder, (folder / "round.json").stat().st_mtime_ns)
             except (ValueError, OSError, KeyError):
                 continue
             states = tuple(record["stages"].get(stage, {}).get("status", "idle") for stage in RECORD_STAGES)
@@ -106,17 +113,15 @@ def library_runs(store: Store, docs: Path) -> list[Run]:
                 date=record["read_at"][:10], code=key, plan_version=spec.plan_version,
                 arms=" · ".join(record["actions"]), metadata=metadata,
                 report_note=f"{'Simulated' if spec.simulation else 'Observed'} round · Decision: {record['decision']}.",
-                plan_path=ROOT / spec.plan, folder=folder, record=record,
+                plan_path=_plan_shown(spec), folder=folder, record=record, data=data_folder(folder),
             ))
         if not paths:
             runs.append(Run(
                 key, spec.name, spec.primary, "Registered", ("idle",) * len(STAGES),
                 code=key, plan_version=spec.plan_version, arms=" · ".join(a.name for a in spec.actions),
-                metadata=metadata, plan_path=ROOT / spec.plan, report_note="The registered plan is ready to run.",
+                metadata=metadata, plan_path=_plan_shown(spec), report_note="The registered plan is ready to run.",
             ))
-    nsw = docs / "02_nsw_job_training" / "01_experiment_plan.md"
-    if not nsw.is_file():
-        nsw = docs / "04_nsw_job_training" / "01_experiment_plan.md"
+    nsw = experiments / "nsw_job_training" / "01_experiment_plan.md"  # documents only; no plan.yaml yet
     if nsw.is_file():
         runs.append(Run(
             "nsw_job_training", "Job training (NSW)", "Offer of a subsidized NSW job vs no access to the program",

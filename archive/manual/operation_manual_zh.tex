@@ -1,0 +1,317 @@
+% !TEX program = xelatex
+\documentclass[11pt,UTF8]{ctexart}
+\input{common/preamble}
+\fancyhead[L]{\small Causal Uplift Agent}
+\fancyhead[R]{\small 操作手册}
+
+\begin{document}
+
+\begin{titlepage}
+\centering
+\vspace*{3cm}
+{\Huge\bfseries\color{accent} Causal Uplift Agent\par}
+\vspace{0.4cm}
+{\LARGE 客户留存增量建模与智能体\par}
+\vspace{1.2cm}
+{\Large 操作手册\par}
+\vspace{0.4cm}
+{\large 一步一步安装、运行、检查和部署\par}
+\vfill
+{\normalsize 2026 \quad 版本 0.1\par}
+\end{titlepage}
+
+\section*{关于本手册}
+本手册的目标是让项目在你的电脑上跑起来，并告诉你去哪里看结果。方法原理不在这里讲，见《代码讲解手册》。第一次请按顺序操作。第一次完整运行不需要云账号、API Key、Docker 或大模型。
+
+\tableofcontents
+
+\begin{note}[代码已归档（2026 年 11 月 25 日）]
+本文介绍的投放智能体图（路由、SQL、RAG、规划、护栏、对话和记忆节点，标准用例评估，以及 \cmd{/agents}、\cmd{/agent/run}、\cmd{/campaigns/*} 接口）已移到 \file{archive/agents_archive/}。相关命令（\cmd{python -m scripts.ask_agent}、\cmd{python -m pipelines.agent_eval} 和流水线的 \cmd{agent} 步骤）不再可用。\file{app/agents} 文件夹现在存放原来 \file{app/rounds} 的轮次系统，见 README。
+\end{note}
+\newpage
+
+\section{运行后会得到什么}
+\begin{tabularx}{\textwidth}{@{}lL@{}}
+\toprule
+产出 & 位置 \\
+\midrule
+模拟 A/B 试验、当前用户、打分、优惠、记忆 & \file{artifacts/uplift.db}（SQLite） \\
+实验检查（SRM、平衡、平均效应） & \file{artifacts/reports/experiment.json} \\
+30 次模拟的全部模型基准 & \file{artifacts/reports/benchmark.json} \\
+主结论数字（唯一放进 git 的报告） & \file{artifacts/reports/benchmark_summary.json} \\
+质量闸门结果 & \file{artifacts/reports/gates.json} \\
+本月投放的智能体简报 & \file{artifacts/reports/agent_report.json} \\
+训练好的模型 & \file{artifacts/models/uplift_scorer.joblib} 以及 MLflow \\
+MLflow 运行记录和模型注册表 & \file{artifacts/mlflow.db}、\file{artifacts/mlartifacts/} \\
+API & \url{http://localhost:8000}（交互文档在 \url{/docs}） \\
+看板 & \url{http://localhost:8501} \\
+\bottomrule
+\end{tabularx}
+
+\section{需要准备什么}
+\begin{itemize}
+\item Python 3.11（3.12 也可以）。用 \cmd{python --version} 检查。
+\item Git。
+\item 约 2 GB 磁盘空间装依赖包；如果下载公开数据集，再加 1 GB。
+\item 可选：Docker Desktop（第~\ref{op:docker} 节）、Anthropic API Key（第~\ref{op:llm} 节）、带 XeLaTeX 和 \cmd{ctex} 的 TeX Live（用于重新编译本手册）。
+\end{itemize}
+
+笔记本 CPU 就够。完整流水线约 7 分钟，精简运行约 1 分钟。
+
+\section{获取代码}
+\begin{shell}
+git clone https://github.com/huilin-zhang/causal_uplift_agent.git
+cd causal_uplift_agent
+\end{shell}
+在编辑器里打开整个文件夹（VS Code：File → Open Folder），不要只打开单个文件。
+
+\section{创建虚拟环境}
+虚拟环境让本项目的依赖和其他项目互不影响。
+
+Windows PowerShell：
+\begin{shell}
+py -3.11 -m venv .venv
+.venv\Scripts\Activate.ps1
+\end{shell}
+macOS 或 Linux：
+\begin{shell}
+python3.11 -m venv .venv
+source .venv/bin/activate
+\end{shell}
+命令行提示符前面出现 \cmd{(.venv)} 就说明激活成功。
+
+\begin{note}[系统盘空间小？]
+虚拟环境和 pip 的下载缓存可以放在任何盘。把环境建到别处（例如 \texttt{python -m venv D:\textbackslash venvs\textbackslash uplift}），安装前把 \cmd{PIP_CACHE_DIR} 设成同一个盘上的文件夹。
+\end{note}
+
+\section{安装依赖}
+\begin{shell}
+python -m pip install --upgrade pip
+pip install -r requirements.txt
+pip install --no-deps -e .
+\end{shell}
+\file{requirements.txt} 固定了产出本手册结果时的确切版本。第二条命令把项目本身装进环境，这样在项目目录下 \cmd{python -m ...} 才能找到模块。
+
+\section{可选：公开数据集}
+\label{op:data}
+主要结果用模拟数据，不需要额外文件。三个公开数据集用来展示智能体如何针对不同类型的数据选方法。它们体积大、各有许可证，所以不放在仓库里。请放到：
+
+\begin{itemize}
+\item \textbf{Orange 电信流失增量数据}（Verhelst 等，2023）。下载：\url{https://www.dropbox.com/s/27kyinnh9jcjdcg/churn_uplift_anonymized.csv?dl=0}\\
+来源页面：\url{https://github.com/TheoVerhelst/Churn-Uplift-Dataset-Paper}\\
+放到 \file{data/external/orange/churn_uplift_anonymized.csv}。
+\item \textbf{Hillstrom 邮件试验}（2008）。下载：\url{http://www.minethatdata.com/Kevin_Hillstrom_MineThatData_E-MailAnalytics_DataMiningChallenge_2008.03.20.csv}\\
+来源页面：\url{https://blog.minethatdata.com/2008/03/minethatdata-e-mail-analytics-and-data.html}\\
+放到 \file{data/external/hillstrom/}（任意 .csv 文件名）。
+\item \textbf{Criteo 增量数据 v2.1}（压缩后 311 MB，CC BY-NC-SA 4.0）。下载：\url{https://ailab.criteo.com/criteo-uplift-prediction-dataset/}\\
+放在任意位置，然后抽样（见下）。
+\end{itemize}
+
+Criteo 文件有 1400 万行。抽一次 0.5\% 的样本（约 7 万行，1.5 MB）：
+\begin{shell}
+python -m scripts.sample_criteo --source path/to/criteo-uplift-v2.1.csv.gz --rate 0.005
+\end{shell}
+想把数据放在别处，把 \cmd{UPLIFT_DATA_DIR} 设成那个文件夹。
+
+\section{运行流水线}
+\label{op:pipeline}
+\begin{shell}
+python -m pipelines.run_pipeline
+\end{shell}
+每一步输出一行：
+\begin{plaincode}
+[generate] done in 4.7s success
+[validate] done in 0.2s success
+[analyze] done in 2.1s True
+draw 1/30 done in 13.5s
+...
+[benchmark] done in 330.5s
+[train] done in 12.7s success
+[gates] done in 0.0s passed
+[register] done in 8.1s
+[score] done in 1.2s success
+[agent] done in 2.1s
+\end{plaincode}
+
+想快一点，就减少模拟次数和树的数量。PowerShell：
+\begin{shell}
+$env:UPLIFT_DRAWS="3"; $env:UPLIFT_TREES="100"; $env:UPLIFT_BOOTSTRAP="200"
+python -m pipelines.run_pipeline
+\end{shell}
+macOS 或 Linux：
+\begin{shell}
+UPLIFT_DRAWS=3 UPLIFT_TREES=100 UPLIFT_BOOTSTRAP=200 python -m pipelines.run_pipeline
+\end{shell}
+只跑部分步骤：\cmd{python -m pipelines.run_pipeline --steps analyze,gates}。
+
+\begin{warn}[如果流水线停在 analyze]
+A/B 试验没通过 SRM 或平衡检查时，analyze 步骤会让后面全部停下。这是故意的：分组有问题的试验不报告效应。
+\end{warn}
+
+\section{查看结果}
+打开 \file{artifacts/reports/benchmark_summary.json}。默认设置（随机种子 0）下应看到下面的值（编译手册时从最近一次运行读取）：
+
+\begin{tabularx}{\textwidth}{@{}lL@{}}
+\toprule
+字段 & 值 \\
+\midrule
+\cmd{experiment.srm_p} & \RsrmP（通过） \\
+\cmd{experiment.max_abs_smd} & \RmaxSMD（通过） \\
+\cmd{experiment.ate_lin_pp} & \RlinEst{} pp，区间 \RlinLo{} 到 \RlinHi（\RlinSigZh） \\
+\cmd{benchmark.headline.median_relative_gain} & \RgainMed\%，区间 \RgainMedLo\% 到 \RgainMedHi\% \\
+\cmd{benchmark.headline.share_of_draws_uplift_wins} & \Rdraws{} 次中 \Rwins{} 次 \\
+\cmd{gates.passed} & true \\
+\bottomrule
+\end{tabularx}
+
+换操作系统或库版本时，最后一位数字可能略有不同。每个数字的含义见《代码讲解手册》“结果一览”一节。
+
+公开数据集：
+\begin{shell}
+python -m scripts.run_real_benchmarks
+\end{shell}
+它会对每个数据集打印选择器选了哪些方法、为什么，以及每个方法在留出集上的 Qini 和 95\% 区间，并写入 \file{artifacts/reports/real_benchmarks.json}。
+
+\section{向智能体提问}
+\begin{shell}
+python -m scripts.ask_agent "Plan this month's retention campaign." --budget 500 --trace
+python -m scripts.ask_agent "Is the A/B test valid? Check SRM and balance."
+python -m scripts.ask_agent "Should we send an offer to customer 42?"
+python -m scripts.ask_agent "Explain what the Qini coefficient measures."
+\end{shell}
+\cmd{--trace} 会打印跑了哪些子智能体。投放类请求最后会给出一个活动编号，等待人工审批（见下一节）。
+
+\section{启动 API}
+\label{op:api}
+\begin{shell}
+uvicorn app.api.main:app --reload
+\end{shell}
+打开 \url{http://localhost:8000/docs}，每个接口都能在这个页面上直接试。
+
+\begin{tabularx}{\textwidth}{@{}lL@{}}
+\toprule
+接口 & 用途 \\
+\midrule
+\cmd{GET /health} & 状态、已加载的模型版本、数据表 \\
+\cmd{GET /model} & 模型方法、指标、哪个 MLflow 版本持有 \cmd{champion} 和 \cmd{previous_champion} \\
+\cmd{POST /model/reload} & 重新加载当前冠军模型（回滚之后用） \\
+\cmd{GET /experiment}、\cmd{GET /benchmark} & 保存的报告 \\
+\cmd{POST /uplift/score} & 给新用户打分，返回效应、风险、净价值、模型版本 \\
+\cmd{POST /policy/recommend} & 不经过智能体的净价值排序 \\
+\cmd{POST /agent/run} & 完整智能体：输入问题，输出简报、审核结果和活动编号 \\
+\texttt{POST /campaigns/\{id\}/decision} & 人工批准或驳回；批准后记录联系 \\
+\bottomrule
+\end{tabularx}
+
+在 PowerShell 里走一遍完整流程：
+\begin{shell}
+$r = Invoke-RestMethod -Method Post -Uri http://localhost:8000/agent/run `
+     -ContentType "application/json" -Body '{"question":"Plan this month''s retention campaign.","budget":500}'
+$r.narrative
+Invoke-RestMethod -Method Post -Uri "http://localhost:8000/campaigns/$($r.campaign_id)/decision" `
+     -ContentType "application/json" -Body '{"reviewer":"me","approve":true}'
+\end{shell}
+批准后这些客户进入 30 天冷却期。再发同样的请求，他们不会出现在名单里。
+
+\section{启动看板}
+在第二个终端里（同样先激活环境）：
+\begin{shell}
+streamlit run app/ui/streamlit_app.py
+\end{shell}
+打开 \url{http://localhost:8501}。四个标签页：Experiment、Benchmark、Targeting（预算滑块）、Agent。
+
+\section{质量检查}
+\begin{shell}
+ruff check .                  # lint
+pytest -q                     # 70 tests, about 1 minute (tests/ is kept locally)
+python -m pipelines.agent_eval  # 9 golden cases, must be 9/9
+\end{shell}
+智能体评测在数据库副本上运行，不会改动你的优惠、联系记录和记忆，结果写入 \file{artifacts/reports/agent_eval.json}。
+
+\section{MLflow：运行记录、版本、回滚}
+\label{op:mlflow}
+每次流水线运行都会记录。浏览方式：
+\begin{shell}
+mlflow ui --backend-store-uri sqlite:///artifacts/mlflow.db --port 5000
+\end{shell}
+打开 \url{http://localhost:5000}。在 Models 下，\cmd{uplift_scorer} 列出各个版本以及 \cmd{champion}、\cmd{previous_champion} 两个别名。新版本只有在全部质量闸门通过时才拿到 \cmd{champion}。
+
+回滚到上一个冠军：
+\begin{shell}
+python -m scripts.rollback_model --status   # who holds which alias
+python -m scripts.rollback_model            # swap champion and previous_champion
+\end{shell}
+然后调用 \cmd{POST /model/reload} 或重启 API。查看 \cmd{GET /health}：\cmd{model_version} 显示新的冠军。
+
+\section{Docker}
+\label{op:docker}
+一个镜像运行所有部分。
+\begin{shell}
+docker compose build
+docker compose run --rm pipeline       # first time: builds data, model, reports
+docker compose up api ui mlflow        # serve
+\end{shell}
+API 在 8000 端口，看板在 8501，MLflow 在 5000。\file{artifacts} 文件夹和本机共享，容器重启后结果还在。
+
+\section{Airflow（可选）}
+\file{archive/retention_workflow/uplift_pipeline.py} 定义了每周运行的 DAG \cmd{uplift_retention_weekly}（每周一 UTC 06:00）。需要 Airflow 3，并且本项目装在同一个环境里：
+\begin{shell}
+pip install "apache-airflow>=3.0"
+export AIRFLOW__CORE__DAGS_FOLDER=$PWD/infra/airflow/dags
+airflow standalone
+\end{shell}
+打开 \url{http://localhost:8080}，打开这个 DAG 并手动触发一次。每个任务对应流水线的一步；SRM 或平衡检查失败时，DAG 停在 \cmd{analyze}。
+
+\section{GitHub Actions 持续集成}
+\file{.github/workflows/ci.yml} 在每次推送到 \cmd{main} 和每个 Pull Request 时运行：安装、代码检查、测试（仓库里没有 \file{tests/} 时跳过）、精简流水线、任何闸门失败即中止、智能体评测、回滚演练。报告作为构建产物上传。
+
+\section{可选：大模型撰写简报}
+\label{op:llm}
+默认情况下智能体用固定模板。想让 Claude 改写简报：
+\begin{shell}
+pip install anthropic
+$env:ANTHROPIC_API_KEY="sk-ant-..."      # macOS/Linux: export ANTHROPIC_API_KEY=...
+$env:AGENT_PROVIDER="anthropic"
+python -m scripts.ask_agent "Plan this month's retention campaign."
+\end{shell}
+模型只改写文字。如果它加了模板里没有的数字，或者调用失败，就改用模板文字。\cmd{LLM_MODEL} 可以换模型（默认 \cmd{claude-opus-5-5}）。
+
+\section{重新编译手册}
+\begin{shell}
+python docs/tools/build_manuals.py          # extract code snippets and compile all four PDFs
+python docs/tools/build_manuals.py --check  # only check that every snippet still exists
+\end{shell}
+需要 XeLaTeX 和 \cmd{ctex} 宏包（TeX Live 或 MiKTeX）。编译在临时文件夹里进行，云同步客户端不会干扰。
+
+\section{常见问题}
+\begin{tabularx}{\textwidth}{@{}lL@{}}
+\toprule
+问题 & 解决办法 \\
+\midrule
+\cmd{No module named app} & 在项目目录下运行命令，并执行 \cmd{pip install --no-deps -e .} \\
+Linux 上 LightGBM 加载失败 & 安装 OpenMP 运行库：\cmd{sudo apt-get install libgomp1} \\
+看板显示 ``No pipeline results yet'' & 先运行流水线（第~\ref{op:pipeline} 节） \\
+\cmd{/health} 显示 \cmd{model_loaded: false} & 还没有模型，或者 MLflow 连不上且没有本地文件；运行流水线 \\
+8000 或 8501 端口被占用 & \cmd{uvicorn ... --port 8001} 或 \cmd{streamlit run ... --server.port 8502} \\
+流水线太慢 & 用第~\ref{op:pipeline} 节的快速设置 \\
+智能体给出 0 个优惠 & 没有客户的预测净价值为正；这是正确结果，不是错误 \\
+\cmd{run_real_benchmarks} 提示没有数据集 & 把文件放进 \file{data/external}（第~\ref{op:data} 节） \\
+\bottomrule
+\end{tabularx}
+
+\section{命令速查}
+\begin{shell}
+pip install -r requirements.txt && pip install --no-deps -e .
+python -m pipelines.run_pipeline
+python -m scripts.ask_agent "Plan this month's retention campaign." --trace
+uvicorn app.api.main:app --reload
+streamlit run app/ui/streamlit_app.py
+ruff check . && pytest -q && python -m pipelines.agent_eval
+mlflow ui --backend-store-uri sqlite:///artifacts/mlflow.db --port 5000
+python -m scripts.rollback_model
+python -m scripts.run_real_benchmarks
+docker compose run --rm pipeline && docker compose up api ui mlflow
+python docs/tools/build_manuals.py
+\end{shell}
+
+\end{document}

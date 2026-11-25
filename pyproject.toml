@@ -24,6 +24,7 @@ dependencies = [
   "pydantic>=2.9",
   "httpx>=0.27",
   "joblib>=1.4",
+  "python-dotenv>=1.0",
 ]
 
 [project.optional-dependencies]
@@ -33,7 +34,7 @@ llm = ["anthropic>=0.40"]
 dev = ["pytest>=8", "ruff>=0.6"]
 
 [tool.setuptools.packages.find]
-include = ["app*", "pipelines*", "scripts*"]
+include = ["app*", "pipelines*", "scripts*", "experiments*"]
 
 [tool.setuptools.package-data]
 "app.ui" = ["*.css"]
@@ -47,7 +48,7 @@ addopts = "-m 'not slow'"
 [tool.ruff]
 line-length = 110
 target-version = "py311"
-exclude = ["artifacts", "data", "docs/manual"]
+exclude = ["archive", "artifacts", "data"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP"]

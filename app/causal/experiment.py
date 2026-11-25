@@ -45,6 +45,25 @@ def standardized_mean_diff(x: pd.DataFrame, t: np.ndarray) -> pd.Series:
     return ((xt.mean() - xc.mean()) / pooled).fillna(0.0)
 
 
+def balance_table(x: pd.DataFrame, t: np.ndarray) -> pd.DataFrame:
+    """Treatment / Control balance table: one row per feature.
+
+    Columns: group means, group medians, and SMD. Variances are sample
+    variances (divide by n - 1). pandas .var() does this by default;
+    numpy .var() divides by n unless ddof=1 is passed.
+    Doc: docs/analysis_framework/uplift_system_notes.md, section 1.5.1.
+    """
+    t = np.asarray(t).astype(bool)
+    xt, xc = x[t], x[~t]
+    return pd.DataFrame({
+        "mean_treatment": xt.mean(),
+        "mean_control": xc.mean(),
+        "median_treatment": xt.median(),
+        "median_control": xc.median(),
+        "smd": standardized_mean_diff(x, t),
+    })
+
+
 def ate_diff_in_means(y: np.ndarray, t: np.ndarray, alpha: float = 0.05) -> dict[str, float]:
     """Effect on churn reduction: mean(y | control) - mean(y | treated).
 

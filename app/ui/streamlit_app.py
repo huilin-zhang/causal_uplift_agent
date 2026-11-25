@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import os
 import re
 import sys
+import threading
 from html import escape
 from pathlib import Path
 from urllib.parse import urlencode
@@ -14,14 +16,13 @@ import streamlit as st
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from app.core.config import ROOT, get_settings  # noqa: E402
+from app.agents.catalog import experiments_root, registry  # noqa: E402
+from app.agents.record import read_json, verify  # noqa: E402
+from app.core.config import get_settings  # noqa: E402
 from app.data.store import Store  # noqa: E402
-from app.rounds.evidence import verify  # noqa: E402
-from app.rounds.language import explain  # noqa: E402
-from app.rounds.runner import adapter_for, registry, release_root, run_round  # noqa: E402
+from app.ui import stages as stage_reports  # noqa: E402
 from app.ui.runs import (  # noqa: E402
     PHASES,
-    RECORD_STAGES,
     SHORT_STAGES,
     STAGE_HANDOFFS,
     STAGES,
@@ -35,7 +36,6 @@ from app.ui.runs import (  # noqa: E402
 
 st.set_page_config(page_title="Uplift System", layout="wide")
 settings = get_settings()
-docs = ROOT / "docs" / "experiment"
 
 
 @st.cache_resource
@@ -43,16 +43,32 @@ def run_store(path: Path) -> Store:
     return Store(path)
 
 
+@st.cache_resource
+def warm_up() -> threading.Thread:
+    """Import the modelling stack in the background after the first page is drawn.
+
+    The first page needs only pandas and Streamlit. Running a simulation or asking the explainer needs
+    scikit-learn, LightGBM, statsmodels and econml, which take several seconds to import on Windows.
+    """
+    def load() -> None:
+        import app.agents.explain  # noqa: F401
+        import app.agents.ml_workflow  # noqa: F401
+
+    thread = threading.Thread(target=load, name="uplift-warm-up", daemon=True)
+    thread.start()
+    return thread
+
+
 def render_explainer(run: Run | None) -> None:
     scope = run.id if run else "library"
     question = st.text_input("Question", placeholder="What did the online policy test show?", max_chars=2000)
-    role = st.selectbox("Role", ("explainer", "reporter", "historian"), format_func=str.capitalize) if (
-        run and run.folder) else "explainer"
     if st.button("Send", disabled=not question.strip()):
-        result = explain(release_root(), question, role=role, folder=run.folder if run else None)
-        st.session_state.explainer_result = (scope, role, result)
+        from app.agents.explain import explain
+
+        result = explain(experiments_root(), question, folder=run.folder if run else None)
+        st.session_state.explainer_result = (scope, result)
     saved = st.session_state.get("explainer_result")
-    state = saved[2] if saved and saved[:2] == (scope, role) else None
+    state = saved[1] if saved and saved[0] == scope else None
     if state:
         st.text(state["answer"])
         st.caption(f"Provider · {state['provider']}" + (" (fallback)" if state.get("fallback") else ""))
@@ -74,10 +90,12 @@ def navigate(**params: str) -> None:
 def header(page: str) -> None:
     active = 'aria-current="page"' if page == "library" else ""
     new_run = '<a class="btn btn-primary" href="?page=setup">+ New run</a>' if page != "setup" else ""
+    airflow = 'aria-current="page"' if page == "airflow" else ""
     st.html(f"""
         <header class="uplift-header">
             <span class="uplift-brand">Uplift System</span>
-            <nav aria-label="Main"><a class="{'nav-muted' if page == 'setup' else ''}" href="?" {active}>Library</a></nav>
+            <nav aria-label="Main"><a class="{'nav-muted' if page == 'setup' else ''}" href="?" {active}>Library</a>
+            <a href="?page=airflow" {airflow}>Airflow schedule</a></nav>
             {new_run}
         </header>
     """)
@@ -211,15 +229,16 @@ def render_evidence(run: Run) -> None:
         with st.expander("Read the round report", expanded=True):
             st.markdown(report)
         for name in ("report.md", "round.json", "manifest.json"):
-            st.download_button(f"Download {name}", (run.folder / name).read_bytes(),
-                               file_name=name, key=f"round_{name}")
+            st.download_button(f"Download {name}", lambda path=run.folder / name: path.read_bytes(),
+                               file_name=name, key=f"round_{name}", on_click="ignore")
     if run.plan_path:
         files = sorted(run.plan_path.parent.glob("0[2-4]_*.md"))
     else:
         files = []
     for path in files:
         if path.is_file():
-            st.download_button(path.name, path.read_bytes(), file_name=path.name, key=f"evidence_{path.name}")
+            st.download_button(path.name, lambda path=path: path.read_bytes(), file_name=path.name,
+                               key=f"evidence_{path.name}", on_click="ignore")
     if run.draft or run.plan_path:
         link = escape(url(page="plan", run=run.id), quote=True)
         st.html(f'<p class="uplift-action"><a href="{link}">Open plan document</a></p>')
@@ -227,29 +246,34 @@ def render_evidence(run: Run) -> None:
 
 def render_stage(run: Run, stage: int) -> None:
     status = run.stages[stage]
-    role, source, output = STAGE_HANDOFFS[stage]
+    source, output = STAGE_HANDOFFS[stage]
     stage_label = "Open items" if status == "open" else STATUS[status][1]
     summary = ""
     if run.code == "coupon_order_rate_01" and stage == 1:
-        source = "Snapshot, arm definitions, assignment probabilities"
-        output = "Assignment log, coupon issue log, order outcomes"
-        summary = '<p>Randomize users into four arms and issue the coupon.</p>'
+        summary = '<p>Run the experiment: randomize users into four arms, issue the coupon and collect the results.</p>'
     status_styles = {"pass": "p", "recorded": "p", "fail": "f", "open": "w", "wait": "w",
                      "investigate": "w", "hold": "w", "advance": "p", "revert": "f"}
+    # The Treatment stage states its own definition, so it skips the generic input and output box.
+    handoff = "" if stage == 1 else (f'<div class="stage-handoff"><div><b>Input</b><br>{source}</div>'
+                                     f'<div><b>Output</b><br>{output}</div></div>')
     st.html(
-        f'<div class="stage-heading"><span>Stage {stage + 1} of {len(STAGES)} · {PHASES[stage]} · {role}</span>'
+        f'<div class="stage-heading"><span>Stage {stage + 1} of {len(STAGES)} · {PHASES[stage]}</span>'
         f'<div class="heading-line"><h2>{escape(STAGES[stage])}</h2>'
         f'<span class="pill pill-{status_styles.get(status, "n")}">{stage_label}</span></div>{summary}</div>'
-        f'<div class="stage-handoff"><div><b>Input</b><br>{source}</div><div><b>Output</b><br>{output}</div></div>'
-        '<h3 class="h3">Report</h3>'
+        f'{handoff}<h3 class="h3">Report</h3>'
     )
+    if run.record and run.folder and stage_reports.render(stage, run.record, run.folder, load_manifest(run.folder)):
+        if stage == 8:
+            render_evidence(run)
+        return
     if stage == 8:
         render_evidence(run)
-    elif run.record and RECORD_STAGES[stage] in run.record["stages"]:
-        render_stage_record(run.record, stage)
     elif run.code == "coupon_order_rate_01" and stage == 1:
         st.html("""
             <div class="proposal-report">
+              <div class="definition"><b>Treatment definition</b><p>One single-use, fixed-amount restaurant coupon
+              worth 5%, 15% or 25% of the user's personal order threshold (US$ off), valid for 168 hours. No coupon
+              is the control. The unit is the user.</p></div>
               <b>Arms</b>
               <div class="report-table"><table>
                 <thead><tr><th>T</th><th>Policy</th><th>Discount at threshold</th><th>At a $25 threshold</th></tr></thead>
@@ -266,40 +290,17 @@ def render_stage(run: Run, stage: int) -> None:
     elif status == "open":
         st.html('<p class="stage-note">See the plan document for the open items and planned analysis.</p>')
     elif status != "skip":
-        st.html('<p class="stage-note">Evidence for this stage is pending.</p>')
+        st.html('<p class="stage-note">Evidence for this stage is pending. Run the simulation to produce it.</p>')
 
 
-def render_stage_record(record: dict, stage: int) -> None:
-    data = record["stages"][RECORD_STAGES[stage]]
-    if stage == 1 and "treatment" in record:
-        treatment = record["treatment"]
-        rows = [{"Action": record["actions"][int(key)] if int(key) >= 0 else "Holdout",
-                 "Users": stats["n"], "Primary rate": stats["outcome"],
-                 "Adjusted lift": (treatment["comparisons"].get(key, {}).get("primary_cuped") or {}).get("effect")}
-                for key, stats in treatment["arms"].items()]
-        st.dataframe(rows, hide_index=True, alt="Assigned users, primary rates and adjusted lift")
-    elif stage == 4:
-        evaluation = record["evaluation"]
-        scores = pd.DataFrame({name: result["gain_curve"] for name, result in evaluation["models"].items()},
-                              index=pd.Index(evaluation["coverage_axis"], name="Coverage"))
-        st.line_chart(scores, y_label="Cumulative extra outcomes per eligible user",
-                      alt="Held-out uplift gain by coverage and model")
-        selected = record["model_selection"]["selected"]
-        table = pd.DataFrame(evaluation["models"][selected]["calibration"])
-        st.dataframe(table, hide_index=True, alt="Predicted and estimated treatment uplift by score bucket")
-    elif stage == 7:
-        online = record["online"]
-        st.caption(f"Early read · {online['early']['decision']}  |  Final read · {online['decision']}")
-        effects = [{"Metric": name, **(stat or {})} for name, stat in online.get("effects", {}).items()]
-        if effects:
-            st.dataframe(effects, hide_index=True, alt="Candidate versus incumbent intention-to-treat effects")
-        data = online
-    elif stage == 10:
-        data = record["monitoring"]
-        psi = pd.Series(data["feature_psi"], name="PSI").sort_values(ascending=False)
-        st.bar_chart(psi, alt="Population stability index by feature")
-    with st.expander("Structured evidence"):
-        st.json(data)
+@st.cache_data(show_spinner=False, max_entries=32)
+def _manifest(path: str, mtime: int) -> dict:
+    return read_json(Path(path))
+
+
+def load_manifest(folder: Path) -> dict:
+    path = folder / "manifest.json"
+    return _manifest(str(path), path.stat().st_mtime_ns)
 
 
 def run_hero(run: Run, document: bool = False) -> None:
@@ -337,13 +338,17 @@ def launch_simulation(run: Run) -> None:
     first_at = pd.Timestamp.now(tz="UTC")
     release_id = f"ui-{first_at:%Y%m%d-%H%M%S}-{uuid4().hex[:8]}"
     try:
-        with st.spinner("Running the experiment and preparing the report…", show_time=True):
-            folder = run_round(spec, adapter_for(spec), release_root(), release_id, first_at)
+        with st.spinner("Running all eleven stages, fitting eight uplift models and logging them to MLflow. "
+                        "This takes about four minutes…", show_time=True):
+            from app.agents.ml_workflow import adapter_for, run_round
+
+            folder = run_round(spec, adapter_for(spec), experiments_root(), release_id, first_at,
+                               enable_mlflow=os.environ.get("UPLIFT_REGISTER_MLFLOW", "1") == "1")
     except (OSError, ValueError) as exc:
         st.error(f"Could not complete the simulation. {exc}")
         return
     navigate(page="run", run=f"{spec.experiment_id}--{folder.name}",
-             stage=str(RECORD_STAGES.index("Version control and evidence") + 1))
+             stage="1")
 
 
 def render_run(run: Run, store: Store, runs: list[Run]) -> None:
@@ -353,30 +358,45 @@ def render_run(run: Run, store: Store, runs: list[Run]) -> None:
             '<span class="llm-label">Run report · From the plan and run record</span>'
             f'<p>{escape(run.report_note or "No results recorded for this run.")}</p></section>')
     launch_simulation(run)
+    stage_view(run, store)
+
+
+ICONS = {"pass": ":material/check_circle:", "recorded": ":material/check_circle:", "advance": ":material/check_circle:",
+         "fail": ":material/cancel:", "revert": ":material/cancel:", "wait": ":material/hourglass_top:",
+         "hold": ":material/pause_circle:", "running": ":material/pending:", "open": ":material/error:",
+         "investigate": ":material/error:", "idle": ":material/radio_button_unchecked:", "skip": ":material/block:"}
+
+
+def select_stage(run_id: str, value: str) -> None:
+    st.session_state[f"stage_{run_id}"] = value
+    st.query_params["stage"] = value
+
+
+@st.fragment
+def stage_view(run: Run, store: Store) -> None:
+    """Stage rail and report. Clicking a stage reruns only this fragment, without reloading the page."""
     default = "2" if run.code == "coupon_order_rate_01" else "1"
-    stage_param = st.query_params.get("stage", default)
-    selected = stage_param if stage_param in {"review", *(str(i) for i in range(1, len(STAGES) + 1))} else default
-    links = []
-    for i, (stage, phase, status) in enumerate(zip(STAGES, PHASES, run.stages, strict=True)):
-        if i == 0 or phase != PHASES[i - 1]:
-            links.append(f'<div class="phase">{("Data", "Model", "Decide", "Deploy").index(phase) + 1} · {phase.upper()}</div>')
-        href = escape(url(page="run", run=run.id, stage=str(i + 1)), quote=True)
-        current = ' rail-on" aria-current="step"' if selected == str(i + 1) else '"'
-        status_label = "Open items" if status == "open" else STATUS[status][1]
-        links.append(
-            f'<a class="rail-btn{current} href="{href}">{mark(status, False)}'
-            f'<span><strong>{i + 1} · {escape(stage)}</strong>'
-            f'<small>{STAGE_HANDOFFS[i][0]} · {status_label}</small></span></a>'
-        )
-    href = escape(url(page="run", run=run.id, stage="review"), quote=True)
-    current = ' rail-on" aria-current="step"' if selected == "review" else '"'
-    links.append(f'<div class="phase">AFTER THE STAGES</div><a class="rail-btn{current} href="{href}">'
-                 '<span class="uplift-mark wait" aria-hidden="true">?</span><span><strong>Run review</strong>'
-                 '<small>Advance, run again, wait or stop</small></span></a>')
+    valid = {"review", *(str(i) for i in range(1, len(STAGES) + 1))}
+    stage_param = st.session_state.get(f"stage_{run.id}") or st.query_params.get("stage", default)
+    selected = stage_param if stage_param in valid else default
     with st.container(key="proposal_run_columns"):
         rail, panel = st.columns([1, 3])
-        with rail:
-            st.html(f'<nav class="proposal-rail" aria-label="Stages">{"".join(links)}</nav>')
+        with rail, st.container(key="stage_rail"):
+            for i, (stage, phase, status) in enumerate(zip(STAGES, PHASES, run.stages, strict=True)):
+                if i == 0 or phase != PHASES[i - 1]:
+                    st.html(f'<div class="phase">{("Data", "Model", "Decide", "Deploy").index(phase) + 1} · '
+                            f'{phase.upper()}</div>')
+                status_label = "Open items" if status == "open" else STATUS[status][1]
+                with st.container(key=f"rail_{status}_{i}"):
+                    st.button(f"**{i + 1} · {stage}**  \n{status_label}",
+                              key=f"rail_{run.id}_{i}", width="stretch", icon=ICONS.get(status),
+                              type="primary" if selected == str(i + 1) else "secondary",
+                              on_click=select_stage, args=(run.id, str(i + 1)))
+            st.html('<div class="phase">AFTER THE STAGES</div>')
+            st.button("**Run review**  \nAdvance, run again, wait or stop", key=f"rail_{run.id}_review",
+                      width="stretch", icon=":material/rate_review:",
+                      type="primary" if selected == "review" else "secondary",
+                      on_click=select_stage, args=(run.id, "review"))
         with panel, st.container(key="uplift_panel"):
             if selected == "review":
                 render_review(run, store)
@@ -532,6 +552,14 @@ def render_plan_fields(plan: dict) -> None:
             st.text(plan.get(key) or "Open")
 
 
+def plan_document(path: Path) -> str:
+    """plan.yaml shown as one section per "# --- Title ---" block."""
+    from app.services.knowledge import split_yaml
+
+    sections = [f"## {title}\n\n```yaml\n{body}\n```" for title, body in split_yaml(path)]
+    return "\n\n".join([f"# {path.parent.name} plan", *sections])
+
+
 def render_plan(run: Run, runs: list[Run]) -> None:
     breadcrumb(run, "Plan", [item for item in runs if item.plan_path or item.draft])
     run_hero(run, document=True)
@@ -540,7 +568,8 @@ def render_plan(run: Run, runs: list[Run]) -> None:
         section_names = [title for title, fields in SETUP[run.draft["mode"]] if fields]
     elif run.plan_path and run.plan_path.is_file():
         document = run.plan_path.read_text(encoding="utf-8")
-        _, _, body = document.partition("\n")
+        shown_text = plan_document(run.plan_path) if run.plan_path.suffix == ".yaml" else document
+        _, _, body = shown_text.partition("\n")
         section_names = re.findall(r"^## (.+)$", body, re.MULTILINE)
         intro, *sections = re.split(r"^## .+$", body, flags=re.MULTILINE)
     else:
@@ -573,7 +602,8 @@ def render_plan(run: Run, runs: list[Run]) -> None:
             for index, (name, text) in enumerate(zip(section_names, sections, strict=True)):
                 st.header(name, anchor=f"plan-section-{index}")
                 st.markdown(text)
-            st.download_button("Download plan", document, file_name=run.plan_path.name, mime="text/markdown")
+            st.download_button("Download plan", document, file_name=run.plan_path.name,
+                               mime="application/yaml" if run.plan_path.suffix == ".yaml" else "text/markdown")
         else:
             for index, (title, fields) in enumerate(step for step in SETUP[run.draft["mode"]] if step[1]):
                 st.header(title, anchor=f"plan-section-{index}")
@@ -595,8 +625,9 @@ def main() -> None:
     st.html(Path(__file__).with_name("uplift.css"))
     page = st.query_params.get("page", "library")
     header(page)
+    warm_up()
     store = run_store(settings["paths"]["database"])
-    runs = library_runs(store, docs)
+    runs = library_runs(store, experiments_root())
     run_id = st.query_params.get("run")
     run = next((candidate for candidate in runs if candidate.id == run_id), None)
     if run is None and run_id:
@@ -609,6 +640,10 @@ def main() -> None:
         render_plan(run, runs)
     elif page == "library":
         render_library(runs)
+    elif page == "airflow":
+        from app.ui import airflow
+
+        airflow.render(runs)
     else:
         st.warning("This run or page could not be opened.")
     with st.container(key="uplift_explainer", horizontal=True, vertical_alignment="center"):

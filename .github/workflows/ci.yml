@@ -1,6 +1,3 @@
-# CI: lint, tests, a reduced pipeline run with quality gates, and the agent eval.
-# A failed gate fails the build and the model is not promoted.
-# Code guide: section "CI" (sec:ci).
 name: CI
 
 on:
@@ -14,11 +11,10 @@ jobs:
     timeout-minutes: 30
     env:
       AGENT_PROVIDER: deterministic
+      UPLIFT_LLM_PROVIDER: deterministic
       MLFLOW_DISABLE_AGENT_HINT: "1"
-      # Smaller job than the local run: same N, fewer draws, trees, and bootstrap reps.
-      UPLIFT_DRAWS: "3"
-      UPLIFT_TREES: "100"
-      UPLIFT_BOOTSTRAP: "200"
+      OMP_NUM_THREADS: "2"
+      OPENBLAS_NUM_THREADS: "2"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -31,23 +27,41 @@ jobs:
           pip install --no-deps -e .
       - name: Lint
         run: ruff check .
-      - name: Canonical workflow and agent overview
-        run: python docs/tools/sync_agent_overview.py --check
-      - name: Unit and integration tests (skipped when tests/ is not in the repo)
-        run: if [ -d tests ]; then pytest -q; else echo "tests/ not in repository; skipping"; fi
-      - name: Pipeline with quality gates (Qini, policy value, experiment checks)
-        run: python -m pipelines.run_pipeline
-      - name: Fail if any gate failed
-        run: python -c "import json,sys; g=json.load(open('artifacts/reports/gates.json')); print(g); sys.exit(0 if g['passed'] else 1)"
-      - name: Agent evaluation (golden cases)
-        run: python -m pipelines.agent_eval
-      - name: MLflow rollback drill
+      - name: Unit and integration tests
+        run: pytest -q
+      - name: Registered experiment, evidence and MLflow
         run: |
-          python -m pipelines.run_pipeline --steps register
-          python -m scripts.rollback_model --status
-          python -m scripts.rollback_model
-      - uses: actions/upload-artifact@v4
+          python -m pipelines.run_pipeline run coupon_order_rate_01 --release ci-001 --first-at 2026-09-25T12:00:00Z --ci --mlflow
+          python -m pipelines.run_pipeline verify coupon_order_rate_01 ci-001
+      - name: Upload aggregate evidence
+        uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: reports
-          path: artifacts/reports/
+          name: coupon-round
+          path: |
+            experiments/coupon_order_rate_01/results/ci-001/*.md
+            experiments/coupon_order_rate_01/results/ci-001/round.json
+            experiments/coupon_order_rate_01/results/ci-001/manifest.json
+
+  # Builds the single image used by the API, UI, MLflow and pipeline services,
+  # then starts the API and checks /health, so a broken Dockerfile fails CI.
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check docker-compose.yml
+        run: docker compose config --quiet
+      - name: Build image
+        run: docker build -f infra/docker/Dockerfile -t uplift:ci .
+      - name: Imports inside the image
+        run: docker run --rm uplift:ci python -c "import app.api.main, app.agents.ml_workflow, mlflow, streamlit"
+      - name: API starts and answers /health
+        run: |
+          docker run -d --name uplift-api -p 127.0.0.1:8000:8000 uplift:ci
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8000/health; then echo; exit 0; fi
+            sleep 2
+          done
+          docker logs uplift-api
+          exit 1

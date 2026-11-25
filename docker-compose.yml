@@ -1,31 +1,35 @@
-# docker compose run --rm pipeline   # build data, models, reports (first time)
-# docker compose up api ui mlflow     # serve
-# Code guide: section "Docker" (sec:docker).
 services:
   pipeline:
     build: { context: ., dockerfile: infra/docker/Dockerfile }
-    command: python -m pipelines.run_pipeline
-    volumes: ["./artifacts:/app/artifacts"]
+    command: ["python", "-m", "pipelines.run_pipeline", "run", "coupon_order_rate_01", "--release", "${UPLIFT_DEMO_RELEASE:-demo-001}", "--first-at", "2026-09-25T12:00:00Z", "--mlflow"]
+    volumes: ["./artifacts:/app/artifacts", "./experiments:/app/experiments"]
     profiles: ["jobs"]
 
   api:
     build: { context: ., dockerfile: infra/docker/Dockerfile }
-    ports: ["8000:8000"]
-    volumes: ["./artifacts:/app/artifacts"]
-    environment:
-      AGENT_PROVIDER: ${AGENT_PROVIDER:-deterministic}
+    ports: ["127.0.0.1:8000:8000"]
+    volumes: ["./artifacts:/app/artifacts", "./experiments:/app/experiments"]
+    environment: &language
+      UPLIFT_LLM_PROVIDER: ${UPLIFT_LLM_PROVIDER:-deterministic}
+      UPLIFT_LLM_MODEL: ${UPLIFT_LLM_MODEL:-}
+      UPLIFT_LLM_PLUGINS: ${UPLIFT_LLM_PLUGINS:-rag}
+      UPLIFT_LOCAL_BASE_URL: ${UPLIFT_LOCAL_BASE_URL:-http://host.docker.internal:11434/v1}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      LOCAL_LLM_API_KEY: ${LOCAL_LLM_API_KEY:-}
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/rounds')"]
       interval: 30s
       retries: 3
 
   ui:
     build: { context: ., dockerfile: infra/docker/Dockerfile }
     command: streamlit run app/ui/streamlit_app.py --server.address 0.0.0.0 --server.port 8501
-    ports: ["8501:8501"]
-    volumes: ["./artifacts:/app/artifacts"]
-    depends_on: [api]
+    ports: ["127.0.0.1:8501:8501"]
+    volumes: ["./artifacts:/app/artifacts", "./experiments:/app/experiments"]
+    environment: *language
 
   mlflow:
     build: { context: ., dockerfile: infra/docker/Dockerfile }
@@ -33,5 +37,5 @@ services:
       mlflow server --host 0.0.0.0 --port 5000
       --backend-store-uri sqlite:////app/artifacts/mlflow.db
       --artifacts-destination /app/artifacts/mlartifacts
-    ports: ["5000:5000"]
+    ports: ["127.0.0.1:5000:5000"]
     volumes: ["./artifacts:/app/artifacts"]

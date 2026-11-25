@@ -40,7 +40,7 @@ def test_sql_template_runs(tmp_path):
 
 
 def test_knowledge_search_cites_source():
-    hits = KnowledgeBase(get_settings()["paths"]["knowledge"]).search("sample ratio mismatch chi-square")
+    hits = KnowledgeBase(get_settings()["paths"]["knowledge"][0]).search("sample ratio mismatch chi-square")
     assert hits and hits[0].source == "ab_test_checks.md"
 
 
