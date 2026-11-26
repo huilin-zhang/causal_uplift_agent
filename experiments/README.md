@@ -4,7 +4,7 @@ Each subfolder is one experiment; the folder name is the experiment ID. Every ex
 because it is created from [_template/](_template/README.md):
 
 ```text
-coupon_order_rate_01/
+coupon_30d_retention/
 ├── __init__.py
 ├── plan/
 │   ├── plan.yaml            the plan: treatment, control, metrics, targets, features, sizes, thresholds.
@@ -38,11 +38,11 @@ From `agent/`:
 
 ```bash
 python -m pipelines.run_pipeline new my_experiment_01 --name "My experiment"   # copy _template
-python -m pipelines.run_pipeline render-plan coupon_order_rate_01               # write plan/plan.md
+python -m pipelines.run_pipeline render-plan coupon_30d_retention               # write plan/plan.md
 python -m pipelines.run_pipeline render-plan --check                            # fail if any plan.md is stale
-python -m pipelines.run_pipeline run coupon_order_rate_01 --release demo-001 --first-at 2026-09-25T12:00:00Z
-python -m pipelines.run_pipeline verify coupon_order_rate_01 demo-001
-python -m pipelines.run_pipeline ask "Why was the decision hold?" --experiment coupon_order_rate_01
+python -m pipelines.run_pipeline run coupon_30d_retention --release demo-001 --first-at 2026-09-25T12:00:00Z
+python -m pipelines.run_pipeline verify coupon_30d_retention demo-001
+python -m pipelines.run_pipeline ask "Why was the decision hold?" --experiment coupon_30d_retention
 ```
 
 `run` reads `plan/plan.yaml`, runs every pipeline step, and writes the data to `data/<release>/` and the reports

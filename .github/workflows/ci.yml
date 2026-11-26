@@ -31,17 +31,17 @@ jobs:
         run: pytest -q
       - name: Registered experiment, evidence and MLflow
         run: |
-          python -m pipelines.run_pipeline run coupon_order_rate_01 --release ci-001 --first-at 2026-09-25T12:00:00Z --ci --mlflow
-          python -m pipelines.run_pipeline verify coupon_order_rate_01 ci-001
+          python -m pipelines.run_pipeline run coupon_30d_retention --release ci-001 --first-at 2026-09-25T12:00:00Z --ci --mlflow
+          python -m pipelines.run_pipeline verify coupon_30d_retention ci-001
       - name: Upload aggregate evidence
         uses: actions/upload-artifact@v4
         if: always()
         with:
           name: coupon-round
           path: |
-            experiments/coupon_order_rate_01/results/ci-001/*.md
-            experiments/coupon_order_rate_01/results/ci-001/round.json
-            experiments/coupon_order_rate_01/results/ci-001/manifest.json
+            experiments/coupon_30d_retention/results/ci-001/*.md
+            experiments/coupon_30d_retention/results/ci-001/round.json
+            experiments/coupon_30d_retention/results/ci-001/manifest.json
 
   # Builds the single image used by the API, UI, MLflow and pipeline services,
   # then starts the API and checks /health, so a broken Dockerfile fails CI.

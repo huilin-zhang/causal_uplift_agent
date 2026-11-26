@@ -82,6 +82,11 @@ def url(**params: str) -> str:
     return "?" + urlencode(params) if params else "?"
 
 
+def plan_label(run: Run, path: Path | None = None) -> str:
+    path = path or run.plan_path
+    return path.stem if path and path.stem != "plan" else run.code or run.id
+
+
 def navigate(**params: str) -> None:
     st.query_params.from_dict(params)
     st.rerun()
@@ -101,7 +106,7 @@ def header(page: str) -> None:
     """)
 
 
-RUN_LABELS = {"coupon_order_rate_01": "r001", "nsw_job_training": "r002"}
+RUN_LABELS = {"coupon_30d_retention": "r001", "nsw_job_training": "r002"}
 
 
 def run_label(run: Run) -> str:
@@ -241,7 +246,7 @@ def render_evidence(run: Run) -> None:
                                key=f"evidence_{path.name}", on_click="ignore")
     if run.draft or run.plan_path:
         link = escape(url(page="plan", run=run.id), quote=True)
-        st.html(f'<p class="uplift-action"><a href="{link}">Open plan document</a></p>')
+        st.html(f'<p class="uplift-action"><a href="{link}">{escape(plan_label(run))}</a></p>')
 
 
 def render_stage(run: Run, stage: int) -> None:
@@ -249,7 +254,7 @@ def render_stage(run: Run, stage: int) -> None:
     source, output = STAGE_HANDOFFS[stage]
     stage_label = "Open items" if status == "open" else STATUS[status][1]
     summary = ""
-    if run.code == "coupon_order_rate_01" and stage == 1:
+    if run.code == "coupon_30d_retention" and stage == 1:
         summary = '<p>Run the experiment: randomize users into four arms, issue the coupon and collect the results.</p>'
     status_styles = {"pass": "p", "recorded": "p", "fail": "f", "open": "w", "wait": "w",
                      "investigate": "w", "hold": "w", "advance": "p", "revert": "f"}
@@ -268,7 +273,7 @@ def render_stage(run: Run, stage: int) -> None:
         return
     if stage == 8:
         render_evidence(run)
-    elif run.code == "coupon_order_rate_01" and stage == 1:
+    elif run.code == "coupon_30d_retention" and stage == 1:
         st.html("""
             <div class="proposal-report">
               <div class="definition"><b>Treatment definition</b><p>One single-use, fixed-amount restaurant coupon
@@ -303,9 +308,8 @@ def load_manifest(folder: Path) -> dict:
     return _manifest(str(path), path.stat().st_mtime_ns)
 
 
-def run_hero(run: Run, document: bool = False) -> None:
-    plan_names = {"coupon_order_rate_01": "Coupon order rate", "nsw_job_training": "NSW job training"}
-    name = plan_names.get(run.id, run.description) if document else run_label(run)
+def run_hero(run: Run, document: bool = False, document_path: Path | None = None) -> None:
+    name = plan_label(run, document_path) if document else run_label(run)
     badge = f'<span class="treat">{escape(run.treatment)}</span>{pill(run)}'
     code = f'<span class="run-code">{escape(run.code)} · plan {run.plan_version}</span>' if run.code else ""
     meta = (*run.metadata, ("Plan", f"{run.plan_version}, {run.date}")) if run.plan_version else run.metadata
@@ -319,7 +323,7 @@ def run_hero(run: Run, document: bool = False) -> None:
     else:
         if run.plan_path or run.draft:
             href = escape(url(page="plan", run=run.id), quote=True)
-            button = f'<a class="btn" href="{href}">Open plan document</a>'
+            button = f'<a class="btn" href="{href}">{escape(plan_label(run))}</a>'
         arms = f'<span>{escape(run.arms)}</span>' if run.arms else ""
         title = (f'<div class="heading-line"><h1>{escape(name)}</h1>{badge}{code}</div>'
                  f'<div class="run-description"><span><b>Treatment</b> · {escape(run.description)}</span>{arms}</div>')
@@ -375,7 +379,7 @@ def select_stage(run_id: str, value: str) -> None:
 @st.fragment
 def stage_view(run: Run, store: Store) -> None:
     """Stage rail and report. Clicking a stage reruns only this fragment, without reloading the page."""
-    default = "2" if run.code == "coupon_order_rate_01" else "1"
+    default = "2" if run.code == "coupon_30d_retention" else "1"
     valid = {"review", *(str(i) for i in range(1, len(STAGES) + 1))}
     stage_param = st.session_state.get(f"stage_{run.id}") or st.query_params.get("stage", default)
     selected = stage_param if stage_param in valid else default
@@ -562,13 +566,22 @@ def plan_document(path: Path) -> str:
 
 def render_plan(run: Run, runs: list[Run]) -> None:
     breadcrumb(run, "Plan", [item for item in runs if item.plan_path or item.draft])
-    run_hero(run, document=True)
+    path = run.plan_path
+    related = {}
+    if path and path.suffix == ".md":
+        related = {item.stem: item for item in path.parent.glob(f"{run.code}_*.md") if item.is_file()}
+    path = related.get(st.query_params.get("plan"), path)
+    run_hero(run, document=True, document_path=path)
     if run.draft is not None:
         body = None
         section_names = [title for title, fields in SETUP[run.draft["mode"]] if fields]
-    elif run.plan_path and run.plan_path.is_file():
-        document = run.plan_path.read_text(encoding="utf-8")
-        shown_text = plan_document(run.plan_path) if run.plan_path.suffix == ".yaml" else document
+    elif path and path.is_file():
+        document = path.read_text(encoding="utf-8")
+        shown_text = plan_document(path) if path.suffix == ".yaml" else document
+        for plan_id, related_path in related.items():
+            shown_text = shown_text.replace(
+                f"]({related_path.name})", f"]({url(page='plan', run=run.id, plan=plan_id)})"
+            )
         _, _, body = shown_text.partition("\n")
         section_names = re.findall(r"^## (.+)$", body, re.MULTILINE)
         intro, *sections = re.split(r"^## .+$", body, flags=re.MULTILINE)
@@ -602,8 +615,8 @@ def render_plan(run: Run, runs: list[Run]) -> None:
             for index, (name, text) in enumerate(zip(section_names, sections, strict=True)):
                 st.header(name, anchor=f"plan-section-{index}")
                 st.markdown(text)
-            st.download_button("Download plan", document, file_name=run.plan_path.name,
-                               mime="application/yaml" if run.plan_path.suffix == ".yaml" else "text/markdown")
+            st.download_button(f"Download {plan_label(run, path)}", document, file_name=path.name,
+                               mime="application/yaml" if path.suffix == ".yaml" else "text/markdown")
         else:
             for index, (title, fields) in enumerate(step for step in SETUP[run.draft["mode"]] if step[1]):
                 st.header(title, anchor=f"plan-section-{index}")

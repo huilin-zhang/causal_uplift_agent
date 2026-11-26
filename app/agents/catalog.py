@@ -34,7 +34,8 @@ def plan_path(spec: RoundSpec, root: Path | None = None) -> Path:
 
 def plan_doc_path(spec: RoundSpec, root: Path | None = None) -> Path:
     """The Markdown version of the plan, generated from plan.yaml."""
-    return experiment_dir(spec.experiment_id, root) / PLAN_DIR / PLAN_DOC
+    filename = "coupon_30d_retention_01.md" if spec.experiment_id == "coupon_30d_retention" else PLAN_DOC
+    return experiment_dir(spec.experiment_id, root) / PLAN_DIR / filename
 
 
 def registry(root: Path | None = None) -> dict[str, RoundSpec]:

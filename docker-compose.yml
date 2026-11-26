@@ -1,7 +1,7 @@
 services:
   pipeline:
     build: { context: ., dockerfile: infra/docker/Dockerfile }
-    command: ["python", "-m", "pipelines.run_pipeline", "run", "coupon_order_rate_01", "--release", "${UPLIFT_DEMO_RELEASE:-demo-001}", "--first-at", "2026-09-25T12:00:00Z", "--mlflow"]
+    command: ["python", "-m", "pipelines.run_pipeline", "run", "coupon_30d_retention", "--release", "${UPLIFT_DEMO_RELEASE:-demo-001}", "--first-at", "2026-09-25T12:00:00Z", "--mlflow"]
     volumes: ["./artifacts:/app/artifacts", "./experiments:/app/experiments"]
     profiles: ["jobs"]
 

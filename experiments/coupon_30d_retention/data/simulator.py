@@ -6,10 +6,9 @@ import numpy as np
 import pandas as pd
 from scipy.special import expit
 
-from app.agents.contracts import RoundSpec, Trial
+from app.agents.contracts import RoundSpec, SimulatedTrueEffect, Trial
 
 RATES = np.array([0, 5, 15, 25])
-DELIVERY_PROBABILITY = 0.985
 
 
 def threshold(spend: np.ndarray, orders: np.ndarray) -> np.ndarray:
@@ -25,6 +24,7 @@ def discounts(thresholds: np.ndarray, rates: np.ndarray = RATES) -> np.ndarray:
 class CouponSimulator:
     def __init__(self, spec: RoundSpec):
         self.spec = spec
+        self.effects = spec.simulated_true_effect or SimulatedTrueEffect()
 
     def snapshot(self, stage: str, n: int, seed: int, cutoff: pd.Timestamp,
                  previous: pd.DataFrame | None = None) -> pd.DataFrame:
@@ -95,21 +95,25 @@ class CouponSimulator:
                       (snapshot["coupon_order_share_28d"].to_numpy() > 0.20))
         low_engagement = snapshot["active_days_7d"].le(1).to_numpy()
         stretch = (snapshot["threshold_usd"].to_numpy() >= 35)
-        response = (0.015 + 0.080 * responsive - 0.028 * low_engagement - 0.014 * stretch)
-        curves = np.column_stack([np.zeros(len(base)), 0.46 * response,
-                                  response, 1.22 * response - 0.009 * stretch])
+        effects = self.effects
+        response = (effects.base_lift + effects.responsive_lift * responsive
+                    - effects.low_engagement_penalty * low_engagement - effects.high_threshold_penalty * stretch)
+        curves = np.column_stack([
+            np.zeros(len(base)), effects.coupon_5_multiplier * response, response,
+            effects.coupon_25_multiplier * response - effects.coupon_25_high_threshold_penalty * stretch,
+        ])
         return np.clip(base[:, None] + curves, 0.001, 0.999)
 
     def truth(self, snapshot: pd.DataFrame) -> np.ndarray:
         delivered = self._probabilities(snapshot)
-        return delivered[:, :1] + DELIVERY_PROBABILITY * (delivered - delivered[:, :1])
+        return delivered[:, :1] + self.effects.delivery_probability * (delivered - delivered[:, :1])
 
     def observe(self, snapshot: pd.DataFrame, assignments: pd.DataFrame, seed: int) -> Trial:
         rng = np.random.default_rng(seed)
         rows = snapshot.set_index("user_id", drop=False).loc[assignments["user_id"]]
         actions = assignments["action"].to_numpy()
         n = len(rows)
-        delivered = (actions != 0) & (rng.random(n) < DELIVERY_PROBABILITY)
+        delivered = (actions != 0) & (rng.random(n) < self.effects.delivery_probability)
         shown = delivered & (rng.random(n) < 0.78)
         claimed = shown & (rng.random(n) < 0.75)
         actual = np.where(delivered, actions, 0)

@@ -2,7 +2,7 @@
 
 Describe the data source named by `adapter` in [../plan/plan.yaml](../plan/plan.yaml). For a simulated
 experiment, describe [simulator.py](simulator.py); for observed data, the source tables. See
-`experiments/coupon_order_rate_01/data/data_generation.md` for a complete example.
+`experiments/coupon_30d_retention/data/data_generation.md` for a complete example.
 
 ## Who calls the data source, and when
 

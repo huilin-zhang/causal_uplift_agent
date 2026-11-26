@@ -29,14 +29,18 @@ class Action(FrozenSpec):
 
 class Summary(FrozenSpec):
     question: str
-    hypothesis: str
-    decision: str
+    hypothesis: str = ""
+    decision: str = ""
+    background: str = ""
+    question_details: str = ""
 
 
 class TreatmentSpec(FrozenSpec):
     definition: str
     unit: str
     control: str
+    held_out: str = ""
+    assignment_field: str | None = None
 
 
 class Target(FrozenSpec):
@@ -54,6 +58,7 @@ class Targets(FrozenSpec):
 
 
 class OnlineSpec(FrozenSpec):
+    assignment_field: str | None = None
     users: int = Field(ge=500)
     minimum_lift: float = Field(ge=0)
     harm_margin: float = Field(gt=0)
@@ -64,6 +69,17 @@ class OnlineSpec(FrozenSpec):
     incumbent_action: int = Field(gt=0)
     exploration_share: float = Field(gt=0, lt=0.25)
     holdout_share: float = Field(gt=0, lt=0.25)
+
+
+class SimulatedTrueEffect(FrozenSpec):
+    base_lift: float = 0.015
+    responsive_lift: float = 0.080
+    low_engagement_penalty: float = 0.028
+    high_threshold_penalty: float = 0.014
+    coupon_5_multiplier: float = 0.46
+    coupon_25_multiplier: float = 1.22
+    coupon_25_high_threshold_penalty: float = 0.009
+    delivery_probability: float = Field(default=0.985, ge=0, le=1)
 
 
 class RoundSpec(FrozenSpec):
@@ -80,6 +96,10 @@ class RoundSpec(FrozenSpec):
     first_holdout_share: float = Field(gt=0, lt=0.25)
     actions: tuple[Action, ...] = Field(min_length=2)
     primary: str
+    metric_matrix: str = ""
+    follow_up_plan: str = ""
+    index_inputs: dict[str, str] = Field(default_factory=dict)
+    simulated_true_effect: SimulatedTrueEffect | None = None
     long_outcome: str
     primary_hours: int = Field(gt=0)
     long_hours: int = Field(gt=0)
@@ -163,7 +183,9 @@ class ExperimentAdapter(Protocol):
 # A text field in plan.yaml may name a setting, e.g. "valid for {primary_hours} hours" or
 # "lower bound >= +{online.minimum_lift:pp}". The value is filled in when the plan is loaded, so every
 # number is typed once and the text cannot disagree with it.
-PLACEHOLDER = re.compile(r"\{([A-Za-z_][\w.]*)(?::(%|pp|\$|days))?\}")
+PLACEHOLDER = re.compile(
+    r"(?<!\\begin)(?<!\\end)(?<!\\text)(?<!\\mathrm)\{([A-Za-z_][\w.]*)(?::(%|pp|\$|days|,))?\}"
+)
 
 
 def _setting(plan: dict, path: str):
@@ -186,6 +208,8 @@ def _shown(value: float, style: str | None) -> str:
         return f"${value:,.2f}"
     if style == "days":
         return f"{value / 24:g} days"
+    if style == ",":
+        return f"{value:,}"
     return f"{value:g}"
 
 

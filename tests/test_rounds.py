@@ -31,9 +31,9 @@ from app.agents.report import markdown
 from app.agents.treatment_assignment import randomize
 from app.api.main import app
 from app.core.config import ROOT, reset_settings
-from experiments.coupon_order_rate_01.data.simulator import discounts, threshold
+from experiments.coupon_30d_retention.data.simulator import discounts, threshold
 
-EXPERIMENT = "coupon_order_rate_01"
+EXPERIMENT = "coupon_30d_retention"
 DATE = pd.Timestamp("2026-09-25T12:00:00Z")
 
 
@@ -95,6 +95,8 @@ def test_round_has_independent_populations_and_pending_early_read(release):
     record = read_json(release / "round.json")
     first = pd.read_csv(data_folder(release) / "first_assignments.csv.gz")
     online = pd.read_csv(data_folder(release) / "online_assignments.csv.gz")
+    pd.testing.assert_series_equal(first["treatment_coupon"], first["group"], check_names=False)
+    pd.testing.assert_series_equal(online["treatment_uplift"], online["group"], check_names=False)
     assert len(first) == len(online) == 12_000
     assert set(first.user_id).isdisjoint(online.user_id)
     assert set(first.group) == {-1, 0, 1, 2, 3}
@@ -314,7 +316,7 @@ def test_round_records_every_stage_report(release, spec):
     assert len(snapshot["summary"]) == len(spec.features)
     assert snapshot["cohort_flow"]["eligible"] == spec.first_users
     assert {"feature_at", "available_at"} <= set(snapshot["sample_rows"][0])
-    assert "unit of randomization" in record["stages"]["Treatment"]["definition"]
+    assert record["stages"]["Treatment"]["unit"] == spec.treatment.unit
     review = record["stages"]["Data diagnose"]["review"]
     assert review["verdict"] == "proceed" and len(review["checks"]) == 7
     estimator = record["stages"]["Estimate"]
@@ -421,7 +423,7 @@ def test_staged_etl_data_round_trips_exactly(spec, tmp_path):
     pd.testing.assert_frame_equal(prepared.first, loaded.first)
     pd.testing.assert_frame_equal(prepared.online, loaded.online)
     assert loaded.screening == prepared.screening
-    assert loaded.report["staged"].endswith("coupon_order_rate_01/data/.staging/staged-001")
+    assert loaded.report["staged"].endswith("coupon_30d_retention/data/.staging/staged-001")
 
 
 def test_release_splits_data_and_results_and_hashes_both(release):

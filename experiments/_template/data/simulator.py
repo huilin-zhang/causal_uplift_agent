@@ -1,7 +1,7 @@
 """Data source for {{experiment_id}}, named by `adapter` in plan/plan.yaml.
 
 The pipeline calls these four methods and never looks inside them (see app/agents/contracts.py,
-ExperimentAdapter). experiments/coupon_order_rate_01/data/simulator.py is a complete example.
+ExperimentAdapter). experiments/coupon_30d_retention/data/simulator.py is a complete example.
 Describe how the data is generated in data_generation.md next to this file.
 """
 

@@ -12,7 +12,7 @@ from app.core.config import ROOT
 from app.llm.rag import documents
 from app.services.knowledge import KnowledgeBase
 
-EXPERIMENT = "coupon_order_rate_01"
+EXPERIMENT = "coupon_30d_retention"
 PLAN = ROOT / "experiments" / EXPERIMENT / "plan" / "plan.yaml"
 
 
@@ -38,7 +38,7 @@ def test_registered_plan_has_targets_treatment_and_metrics():
     assert spec.targets.north_star.setting == "primary"
     assert {t.setting for t in spec.targets.guardrails} >= {"online.long_margin",
                                                            "online.operating_limits.checkout_error"}
-    assert spec.treatment.unit == "user" and spec.treatment.definition.startswith("Treatment W is the coupon arm")
+    assert spec.treatment.unit == "user" and "Receive a 5" in spec.treatment.definition
     assert "order_rate" in spec.metrics
 
 
@@ -57,7 +57,7 @@ def test_every_registered_plan_md_is_up_to_date():
 def test_plan_text_takes_its_numbers_from_the_settings(tmp_path):
     folder = copy_experiment(tmp_path)
     spec = load_spec(folder / "plan" / "plan.yaml")
-    assert "valid for 168 hours" in spec.treatment.definition
+    assert "valid for 7 days" in spec.treatment.definition
     assert spec.long_outcome.endswith("over 28 days")
     assert any(t.rule.endswith(">= +0.2 pp") for t in spec.targets.business_goals)
     text = (folder / "plan" / "plan.yaml").read_text(encoding="utf-8")
@@ -78,7 +78,13 @@ def test_new_experiment_has_the_same_layout_as_the_coupon_experiment(tmp_path):
     shutil.copytree(ROOT / "experiments" / "_template", tmp_path / "_template")
     folder = create_experiment(tmp_path, "new_test_01", "New test")
     write_plan_doc(registry(tmp_path)["new_test_01"], tmp_path)
-    assert layout(folder) == layout(ROOT / "experiments" / EXPERIMENT)
+    template_layout = layout(folder)
+    coupon_layout = layout(ROOT / "experiments" / EXPERIMENT)
+    assert template_layout - {"plan/plan.md"} == coupon_layout - {
+        "plan/coupon_30d_retention_01.md", "plan/coupon_30d_retention_top20_02.md",
+    }
+    assert "plan/plan.md" in template_layout
+    assert {"plan/coupon_30d_retention_01.md", "plan/coupon_30d_retention_top20_02.md"} <= coupon_layout
     assert list(registry(tmp_path)) == ["new_test_01"]  # _template itself is not registered
     with pytest.raises(FileExistsError):
         create_experiment(tmp_path, "new_test_01", "Again")
@@ -133,6 +139,8 @@ def test_release_list_ignores_orphan_data_and_staging(tmp_path):
 def test_rag_reads_the_plan_but_not_templates_staging_or_unverified_reports(tmp_path):
     folder = copy_experiment(tmp_path)
     write_plan_doc(load_spec(folder / "plan" / "plan.yaml"), tmp_path)
+    policy_plan = "coupon_30d_retention_top20_02.md"
+    (folder / "plan" / policy_plan).write_bytes((PLAN.parent / policy_plan).read_bytes())
     (tmp_path / "_template").mkdir()
     (tmp_path / "_template" / "01_experiment_plan.md").write_text("## Placeholder\n[fill in]\n", encoding="utf-8")
     staging = folder / "data" / ".staging" / "w-001"
@@ -142,8 +150,11 @@ def test_rag_reads_the_plan_but_not_templates_staging_or_unverified_reports(tmp_
     unverified.mkdir(parents=True)
     (unverified / "01_etl.md").write_text("## ETL\nnot in any manifest\n", encoding="utf-8")
     sources = [source for source, _, _ in documents([tmp_path], (), 3)]
-    assert any(s.endswith(f"{EXPERIMENT}/plan/plan.md") for s in sources)
+    assert any(s.endswith(f"{EXPERIMENT}/plan/coupon_30d_retention_01.md") for s in sources)
+    assert any(s.endswith(f"{EXPERIMENT}/plan/coupon_30d_retention_top20_02.md") for s in sources)
     assert not any(s.endswith(".yaml") for s in sources)  # plan.md carries the same content
     assert not any("_template" in s or ".staging" in s or "fake-001" in s for s in sources)
     kb = KnowledgeBase(documents=documents([tmp_path], (), 3))
-    assert "5. Business targets" in {section for _, section, _ in kb.chunks}
+    sections = {section for _, section, _ in kb.chunks}
+    assert {"3. Index", "4. User Feature"} <= sections
+    assert "5. Business targets" not in sections

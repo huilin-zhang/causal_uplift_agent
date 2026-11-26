@@ -19,6 +19,8 @@ def run_online(frame: pd.DataFrame, reference: pd.DataFrame, models: FittedModel
     half = (1 - spec.online.holdout_share - spec.online.exploration_share) / 2
     shares = {-2: spec.online.exploration_share, -1: spec.online.holdout_share, 0: half, 1: half}
     assignments = randomize(frame, shares, spec.seed + 100, assigned_at)
+    if spec.online.assignment_field:
+        assignments[spec.online.assignment_field] = assignments["group"]
     assignments["action"] = 0
     allocations = {}
     program = frame.set_index("user_id", drop=False)

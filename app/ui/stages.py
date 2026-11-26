@@ -546,7 +546,7 @@ def _mlflow_runs(release: str) -> list[dict]:
     from app.services.registry import round_runs
 
     cfg = get_settings()
-    cfg = {**cfg, "mlflow": {**cfg["mlflow"], "experiment": "coupon_order_rate_01-rounds"}}
+    cfg = {**cfg, "mlflow": {**cfg["mlflow"], "experiment": "coupon_30d_retention-rounds"}}
     return [row for row in round_runs(cfg, 200) if row.get("release") == release]
 
 

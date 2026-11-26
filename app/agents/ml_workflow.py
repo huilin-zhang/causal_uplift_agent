@@ -269,6 +269,8 @@ def _execute(spec: RoundSpec, adapter: ExperimentAdapter, folder: Path, data: Pa
     shares = {-1: spec.first_holdout_share, **{arm: action.probability * (1 - spec.first_holdout_share)
                                                for arm, action in enumerate(spec.actions)}}
     assigned = randomize(initial, shares, spec.seed + 2, first_at)
+    if spec.treatment.assignment_field:
+        assigned[spec.treatment.assignment_field] = assigned["group"]
     assigned["action"] = assigned["group"].clip(lower=0)
     trial = adapter.observe(initial, assigned.copy(), spec.seed + 3)
     save_trial(data, "first", trial)

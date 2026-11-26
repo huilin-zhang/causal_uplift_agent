@@ -3,7 +3,7 @@
 #   python -m pipelines.run_pipeline render-plan {{experiment_id}}
 # Type every number once, as a setting. Text fields refer to settings with {name}, {name:%}, {name:pp}, {name:$} or
 # {name:days}; the value is filled in when the plan is loaded, so text and numbers cannot disagree.
-# Every value below is a placeholder. Replace it before the first run; see coupon_order_rate_01 for a full example.
+# Every value below is a placeholder. Replace it before the first run; see coupon_30d_retention for a full example.
 
 # --- Experiment ---
 experiment_id: {{experiment_id}}

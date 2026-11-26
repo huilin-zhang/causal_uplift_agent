@@ -6,11 +6,11 @@ its reports to experiments/<id>/results/<release>/, and asks the LLM layer (Expl
 about an experiment or a run. Examples, from agent/:
 
     python -m pipelines.run_pipeline new my_experiment_01 --name "My experiment"
-    python -m pipelines.run_pipeline render-plan coupon_order_rate_01
+    python -m pipelines.run_pipeline render-plan coupon_30d_retention
     python -m pipelines.run_pipeline list
-    python -m pipelines.run_pipeline run coupon_order_rate_01 --first-at 2026-09-25T12:00:00Z
-    python -m pipelines.run_pipeline verify coupon_order_rate_01 run-20261125T101500Z
-    python -m pipelines.run_pipeline ask "Why was the decision hold?" --experiment coupon_order_rate_01
+    python -m pipelines.run_pipeline run coupon_30d_retention --first-at 2026-09-25T12:00:00Z
+    python -m pipelines.run_pipeline verify coupon_30d_retention run-20261125T101500Z
+    python -m pipelines.run_pipeline ask "Why was the decision hold?" --experiment coupon_30d_retention
 """
 
 from __future__ import annotations

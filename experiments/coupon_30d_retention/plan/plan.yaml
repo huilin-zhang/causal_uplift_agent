@@ -1,0 +1,213 @@
+# Experiment plan: coupon_30d_retention
+# The pipeline reads only this file. plan.md is generated from it:
+#   python -m pipelines.run_pipeline render-plan coupon_30d_retention
+# Type every number once, as a setting. Text fields refer to settings with {name}, {name:%}, {name:pp}, {name:$} or
+# {name:days}; the value is filled in when the plan is loaded, so text and numbers cannot disagree.
+# Thresholds are simulation values; real-launch values are still to be decided.
+
+# --- Experiment ---
+experiment_id: coupon_30d_retention
+name: coupon_30d_retention
+follow_up_plan: coupon_30d_retention_top20_02
+plan_version: v1.3-simulation
+summary:
+  background: >-
+    A food delivery app plans to test a coupon campaign with {first_users:,} eligible customers in a large city.
+    The campaign will run for seven days and offer coupons to customers in the treatment groups.
+    The experiment will test whether the coupon campaign improves customer retention.
+  question: Does the coupon campaign increase the 30-day reorder rate?
+  question_details: |-
+    **Coupon**
+
+    - The coupon campaign runs for seven days, from 2026-2-1 to 2026-2-7.
+    - Single-use discount = 5%, 15%, or 25% of the customer's average historical spend per order.
+    - If the customer has no order history, use $25 as their average spend per order.
+
+    **30-day reorder rate:**
+
+    $$
+    \frac{
+      \substack{
+      \text{Number of customers who complete a second order within 30 days} \\
+      \text{of their first completed order during the campaign}
+      }
+    }{
+      \text{Number of customers who complete at least one order during the campaign}
+    } \times 100\%
+    $$
+
+    Calculate the rate separately for each group over the same seven-day campaign window. Count orders regardless of coupon use.
+
+# --- Data source ---
+# The ETL step generates users with this simulator (see ../data/data_generation.md).
+simulation: true
+adapter: experiments.coupon_30d_retention.data.simulator:CouponSimulator
+seed: 20261124
+
+# --- Treatment and control ---
+treatment:
+  assignment_field: treatment_coupon
+  definition: |-
+    $$
+    \text{treatment\_coupon} = \left\{
+      \begin{aligned}
+        0 &\quad \text{No coupon} \\
+        1 &\quad \text{Receive a 5\% coupon} \\
+        2 &\quad \text{Receive a 15\% coupon} \\
+        3 &\quad \text{Receive a 25\% coupon} \\
+       -1 &\quad \text{Long-term no-coupon holdout}
+      \end{aligned}
+    \right.
+    $$
+
+    - **Coupon**
+      - Each coupon provides a single-use discount in US dollars, calculated as the assigned percentage of the customer's average historical spend per order.
+      - If the customer has no order history, use $25 as their average spend per order.
+      - The coupon is valid for {primary_hours:days}.
+  unit: user
+  control: Customers in the no-coupon arm.
+  held_out: "{first_holdout_share:%} of users set aside before assignment and reported separately."
+actions:
+  - {name: No coupon, probability: 0.25}
+  - {name: 5% coupon, probability: 0.25}
+  - {name: 15% coupon, probability: 0.25}
+  - {name: 25% coupon, probability: 0.25}
+
+# --- Outcomes ---
+metric_matrix: |-
+  <table>
+  <thead><tr><th>Category</th><th>Variable name</th><th>Definition</th></tr></thead>
+  <tbody>
+  <tr><th scope="rowgroup" rowspan="2">Primary Index</th><td><code>30_day_reorder_rate</code></td><td>$$ \frac{ \substack{ \text{Number of customers who complete a second order within 30 days} \\ \text{of their first completed order during the campaign} } }{ \text{Number of customers who complete at least one order during the campaign} } \times 100\% $$</td></tr>
+  <tr><td><code>30_day_churn_rate</code></td><td>$$ \frac{ \substack{ \text{Number of customers who complete an order during the campaign} \\ \text{and place no further completed order within 30 days of their first campaign order} } }{ \text{Number of customers who complete at least one order during the campaign} } \times 100\% $$</td></tr>
+  <tr><th scope="rowgroup" rowspan="3">Secondary Index</th><td><code>coupon_redemption_rate</code></td><td>$$ \frac{ \substack{ \text{Number of customers in the coupon arm who use their assigned} \\ \text{coupon on a food delivery order completed during the 7-day} \\ \text{campaign} } }{ \text{Total number of customers assigned to that coupon arm} } \times 100\% $$</td></tr>
+  <tr><td><code>order_rate</code></td><td>$$ \frac{ \substack{ \text{Number of customers in the arm who complete at least one} \\ \text{qualifying food delivery order during the 7-day campaign} } }{ \text{Total number of customers assigned to that arm} } \times 100\% $$</td></tr>
+  <tr><td><code>retention_rate_7d</code></td><td>$$ \frac{ \substack{ \text{Number of customers in the arm who complete a first food delivery} \\ \text{order during the 7-day campaign and complete a second order within} \\ \text{seven days of that first order} } }{ \substack{ \text{Number of customers in the arm who complete at least one food} \\ \text{delivery order during the 7-day campaign} } } \times 100\% $$</td></tr>
+  <tr><th scope="rowgroup" rowspan="4">Guardrail</th><td><code>cancellation_rate</code></td><td>$$ \frac{ \substack{ \text{Number of food delivery orders placed by customers in the arm} \\ \text{during the 7-day campaign that are canceled} } }{ \substack{ \text{Total number of food delivery orders placed by customers in the} \\ \text{arm during the 7-day campaign} } } \times 100\% $$</td></tr>
+  <tr><td><code>refund_rate</code></td><td>$$ \frac{ \substack{ \text{Number of food delivery orders completed by customers in the arm} \\ \text{during the 7-day campaign that receive a partial or full refund} } }{ \substack{ \text{Total number of food delivery orders completed by customers in the} \\ \text{arm during the 7-day campaign} } } \times 100\% $$</td></tr>
+  <tr><td><code>manual_support_ticket_volume</code></td><td>$$ \text{Number of distinct support tickets handled by a human agent} $$<br>Count tickets opened during the 7-day campaign by customers assigned to the arm.</td></tr>
+  <tr><td><code>average_profit_per_user</code></td><td>$$ \frac{ \substack{ \text{Platform revenue before platform-funded discounts} \\ -\ \text{Platform-funded coupon costs} - \text{Variable order costs} } }{ \text{Total number of customers assigned to that arm} } $$</td></tr>
+  <tr><th scope="rowgroup" rowspan="2">Long-Term Index</th><td><code>post_campaign_order_rate_31_60d</code></td><td>$$ \frac{ \substack{ \text{Number of customers in the arm who complete at least one food delivery order} \\ \text{on days 31–60 after the campaign ends} } }{ \text{Total number of customers originally assigned to the arm} } \times 100\% $$</td></tr>
+  <tr><td><code>post_campaign_order_rate_31_90d</code></td><td>$$ \frac{ \substack{ \text{Number of customers in the arm who complete at least one food delivery order} \\ \text{on days 31–90 after the campaign ends} } }{ \text{Total number of customers originally assigned to the arm} } \times 100\% $$</td></tr>
+  </tbody>
+  </table>
+
+  Report each applicable metric separately for each experiment arm.
+primary: At least one qualifying completed restaurant order during the campaign window ({primary_hours:days})
+long_outcome: Qualifying completed restaurant orders per assigned user over {long_hours:days}
+primary_hours: 168
+long_hours: 672
+label_lag_hours: 24
+
+# --- Metrics ---
+# The simulated order metrics use every assigned user as the denominator.
+metrics:
+  30_day_reorder_rate: >-
+    This is the 30-day retention rate. In each group, divide the number of customers who complete a second order within 30 days of their first
+    completed order during the campaign window by the number who complete at least one order during that
+    window. Use the same campaign window for all groups and count orders regardless of coupon use.
+  order_rate: users with at least one qualifying order in {primary_hours} h / assigned users
+  order_rate_uplift: order rate of a coupon arm - order rate of No coupon
+  orders_per_user: qualifying orders in {primary_hours} h / assigned users
+  coupon_cost_per_user: redeemed coupon cost / assigned users
+  net_contribution_per_user: ($13.50 x qualifying orders - coupon cost) / assigned users
+  long_orders_per_user: qualifying orders in {long_hours:days} / assigned users
+
+# --- Business targets ---
+# `setting` names the value in this file that the pipeline checks.
+targets:
+  north_star:
+    name: Simulated order rate
+    rule: >-
+      Increase the share who order within {primary_hours:days} in the simulation. The planned live retention metric
+      is the 30-day reorder rate among campaign-window orderers.
+    setting: primary
+  business_goals:
+    - {name: Coupon arm lift, rule: "At least one arm's Bonferroni-corrected interval lies above 0", setting: planning_treatment_lift}
+    - {name: Policy lift, rule: "Candidate minus incumbent order rate, lower bound >= +{online.minimum_lift:pp}", setting: online.minimum_lift}
+    - {name: Net contribution, rule: "Candidate minus incumbent, lower bound >= -{online.profit_margin:$} per user", setting: online.profit_margin}
+    - {name: Budget, rule: "At most {budget_per_user:$} per user and {coverage:%} of users", setting: budget_per_user}
+  guardrails:
+    - {name: Long-window orders, rule: "Lower bound >= -{online.long_margin} orders per user", setting: online.long_margin}
+    - {name: Order-rate harm, rule: "Interval entirely below -{online.harm_margin:pp} triggers a revert", setting: online.harm_margin}
+    - {name: Delivery failure, rule: "At most {online.max_delivery_failure:%}", setting: online.max_delivery_failure}
+    - {name: Checkout errors, rule: "At most {online.operating_limits.checkout_error:%}", setting: online.operating_limits.checkout_error}
+    - {name: Cancel or refund, rule: "At most {online.operating_limits.cancel_or_refund:%}", setting: online.operating_limits.cancel_or_refund}
+
+# --- User features ---
+# Frozen at the assignment cutoff.
+feature_version: coupon-features-v1
+features:
+  - account_days
+  - lifetime_orders
+  - order_recency_days
+  - orders_7d
+  - orders_28d
+  - subtotal_median_90d
+  - threshold_hit_share
+  - active_days_7d
+  - coupon_order_share_28d
+  - member
+cuped: orders_28d
+segments: [history_group, threshold_band, lifecycle, member]
+index_inputs:
+  Feature snapshot: "`snapshot_time`, `feature_at`, `available_at`"
+  Customer: "`user_id`, `account_days`, `member`, `signup_channel`, `delivery_zone`"
+  Treatment assignment: "`treatment_coupon`, `action`, `actual_action`"
+  Campaign window: "`campaign_window`, `campaign_start_at`, `campaign_end_at`, `city_time_zone`"
+  Historical order activity: "`lifetime_orders`, `order_recency_days`, `orders_7d`, `orders_28d`, `orders_90d`, `usual_order_day_of_week`, `usual_order_time`"
+  Historical spend and engagement: "`subtotal_mean_90d`, `subtotal_median_90d`, `threshold_usd`, `threshold_hit_share`, `active_days_7d`, `coupon_order_share_28d`"
+  Customer segments: "`history_group`, `threshold_band`, `lifecycle`, `member`"
+  Orders and retention: "`order_id`, `user_id`, `order_date`, `order_placed_at`, `order_completed_at`, `order_status`, `is_qualifying_order`"
+  Coupon eligibility and redemption: "`user_id`, `orders_90d`, `subtotal_mean_90d`, `coupon_id`, `coupon_amount_usd`, `coupon_redeemed_at`, `order_id`"
+  Cancellations and refunds: "`order_id`, `is_canceled`, `canceled_at`, `refund_status`, `refunded_at`, `prior_cancellation_count`, `prior_refund_count`"
+  Manual support: "`ticket_id`, `user_id`, `ticket_opened_at`, `handled_by_human`, `prior_support_ticket_count`"
+  Profit: "`order_id`, `platform_revenue_before_discounts`, `platform_funded_coupon_cost`, `variable_order_cost`"
+  Market and calendar context: "`delivery_zone`, `local_date`, `local_time`, `is_holiday`, `major_local_event`, `severe_weather`, `concurrent_promotion`, `restaurant_availability`, `delivery_capacity`"
+
+# --- Sizes and design ---
+simulated_true_effect:
+  base_lift: 0.015
+  responsive_lift: 0.080
+  low_engagement_penalty: 0.028
+  high_threshold_penalty: 0.014
+  coupon_5_multiplier: 0.46
+  coupon_25_multiplier: 1.22
+  coupon_25_high_threshold_penalty: 0.009
+  delivery_probability: 0.985
+
+first_users: 50000
+first_holdout_share: 0.05
+planning_baseline: 0.25
+planning_treatment_lift: 0.02
+bootstrap_reps: 500
+
+# --- Policy and budget ---
+coverage: 0.20
+budget_per_user: 1.00
+effect_threshold: 0.03
+
+# --- Data checks ---
+min_arm_n: 100
+srm_alpha: 0.001
+max_smd: 0.10
+max_ood: 0.05
+max_psi: 0.20
+
+# --- Online policy test ---
+online:
+  assignment_field: treatment_uplift
+  users: 50000
+  minimum_lift: 0.002
+  harm_margin: 0.005
+  long_margin: 0.03
+  profit_margin: 0.04
+  max_delivery_failure: 0.05
+  operating_limits: {checkout_error: 0.02, cancel_or_refund: 0.03}
+  incumbent_action: 2
+  exploration_share: 0.10
+  holdout_share: 0.05
+
+# --- Monitoring ---
+weekly_users: 20000
+monitoring_weeks: 6

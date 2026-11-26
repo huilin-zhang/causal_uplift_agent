@@ -2,7 +2,7 @@
 
 `python -m pipelines.run_pipeline new <experiment_id> --name "<name>"` copies this folder to
 `experiments/<experiment_id>/` and fills in the ID and name, so every experiment has the same layout as
-`coupon_order_rate_01`:
+`coupon_30d_retention`:
 
 ```text
 <experiment_id>/

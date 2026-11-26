@@ -7,7 +7,7 @@ from datetime import timedelta
 import pendulum
 from airflow.sdk import dag, get_current_context, task
 
-EXPERIMENT = "coupon_order_rate_01"
+EXPERIMENT = "coupon_30d_retention"
 
 
 def _this_run():
