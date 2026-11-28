@@ -6,7 +6,9 @@ experiment, describe [simulator.py](simulator.py); for observed data, the source
 
 ## Who calls the data source, and when
 
-TODO: which pipeline step calls snapshot, observe and truth, with how many users and which seed.
+TODO: which pipeline step calls snapshot, observe and truth, with how many users and which seed, and the
+file each call is saved as. The pipeline saves every generated table in this experiment's
+`data/<release>/` folder.
 
 ## User snapshot
 

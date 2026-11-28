@@ -74,14 +74,14 @@ flowchart TB
 
 **How an analysis round works**
 
-- **Data:** ETL prepares the data; for a simulated experiment it generates the simulated users. Treatment runs the experiment and collects the results, and Data Diagnose checks the data before any estimation.
+- **Data:** ETL prepares the data; for a simulated experiment it generates the simulated users. Treatment runs the experiment and collects the results, and Data Diagnose checks the data before any estimation. Every table the simulator generates in a round (user snapshots, assignments, deliveries, outcomes, the true effects and the monitoring weeks) is saved as one Parquet file per table in the experiment's own folder, `experiments/<experiment_id>/data/<release>/`; for the coupon experiment that is `experiments/coupon_30d_retention/data/<release>/`.
 - **Model:** Estimate estimates uplift, and Evaluate checks the estimates for accuracy, ranking, calibration and value.
 - **Decide:** Policy turns uplift estimates into a targeting policy, and Budget Optimize fits that policy to the budget.
 - **Deploy:** Online Test runs the policy online against a holdout group. Record writes a versioned record of the round and refreshes the user snapshot for the next round. Monitor watches the live policy.
 
-**Apache Airflow** schedules the registered coupon experiment (`coupon_order_rate_01`) every Monday at 06:00 UTC when the `uplift_coupon_weekly` DAG in `infra/airflow/dags/uplift_round.py` is loaded into an Airflow deployment. The DAG has three tasks:
+**Apache Airflow** schedules the registered coupon experiment ([coupon_30d_retention](experiments/coupon_30d_retention/plan/plan.yaml)) every Monday at 06:00 UTC when the `uplift_coupon_weekly` DAG in `infra/airflow/dags/uplift_round.py` is loaded into an Airflow deployment. The DAG has three tasks:
 
-1. `prepare_data` launches the ETL step and prepares the data for the experiment. For this simulated experiment, it generates the user snapshots and saves them to a staging folder.
+1. `prepare_data` launches the ETL step and prepares the data for the experiment. For this simulated experiment, it generates the user snapshots and saves them as Parquet files to the experiment's staging folder, `experiments/<experiment_id>/data/.staging/<release>/`.
 2. `build_round` runs the other nine steps on the staged data as a new release named `weekly-<run time>`, with the simulated follow-up ending at the run date, and then verifies the round's evidence files. If that release already exists, it only verifies it.
 3. `review_round` adds the round record to the Explain round memory. It fails if the data checks blocked the round or the online checks call for investigation, so a bad round shows up as a failed Airflow run.
 

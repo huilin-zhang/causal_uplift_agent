@@ -7,26 +7,47 @@ because it is created from [_template/](_template/README.md):
 coupon_30d_retention/
 ├── __init__.py
 ├── plan/
-│   ├── plan.yaml            the plan: treatment, control, metrics, targets, features, sizes, thresholds.
-│   │                        The only file the pipeline reads.
-│   └── plan.md              generated from plan.yaml for readers and the LLM layer; do not edit
+│   ├── plan.yaml
+│   └── plan.md
 ├── data/
 │   ├── __init__.py
-│   ├── simulator.py         the data source named by `adapter` in plan.yaml
-│   ├── data_generation.md   how the data is generated, including the online test data
-│   └── <release>/           data of one run: snapshots, assignments, outcomes, train/validation/test
+│   ├── simulator.py
+│   ├── data_generation.md
+│   └── <release>/
 └── results/
-    └── <release>/           reports of one run: report.md, 01_etl.md ... 10_monitor.md, round.json,
-                             manifest.json (hashes of the results and data files), model.joblib, plan.yaml copy
+    └── <release>/
 ```
+
+- `plan/plan.yaml` defines the treatment, control, metrics, targets, features, sizes, and thresholds.
+  The pipeline reads this file for its experiment configuration.
+- `plan/plan.md` is generated from `plan.yaml` for readers and the LLM layer. Edit the YAML to update it.
+- `data/simulator.py` is the data source named by `adapter` in `plan.yaml`.
+- `data/data_generation.md` describes how the data is generated, including the online test data.
+- `data/<release>/` contains one Parquet file per table for the run, including snapshots, assignments,
+  delivery, outcomes, true effects, monitoring weeks, and the train, validation, and test splits.
+- `results/<release>/` contains `report.md`, step reports from `01_etl.md` through `10_monitor.md`,
+  `round.json`, `manifest.json` (hashes of results and data files), `model.joblib`, and a copy of `plan.yaml`.
 
 `nsw_job_training/` holds documents only and is not registered until it has `plan/plan.yaml`.
 Generated `data/<release>/` and `results/<release>/` folders are not committed to git.
 
+## Where the experiment chooses its outcome
+
+The code in `app/agents/` is the same for every experiment. It reads the primary outcome from the column
+`outcome` and the long-window guardrail from `long_outcome`, and it takes everything else from `plan.yaml`.
+An experiment chooses its outcomes in its own files:
+
+- `plan.yaml`: `primary_column` and `long_column` name the data source's columns that become `outcome` and
+  `long_outcome`; `primary_hours` and `long_hours` are the windows after assignment in which they are complete;
+  `campaign_hours` is how long the treatment is valid (it defaults to `primary_hours`); `features`, `cuped` and
+  `segments` name the model inputs. `primary` and `long_outcome` describe the two outcomes in words.
+- `data/simulator.py` (or the loader of observed data): produces the columns and copies the named ones into
+  `outcome` and `long_outcome`. It refuses a column it cannot produce or a window that ends too early.
+
 ## Keeping numbers and text consistent
 
 - Type each number once in `plan.yaml`, as a setting.
-- Text fields refer to settings by name: `{primary_hours}`, `{first_holdout_share:%}`, `{online.minimum_lift:pp}`,
+- Text fields refer to settings by name: `{campaign_hours}`, `{first_holdout_share:%}`, `{online.minimum_lift:pp}`,
   `{budget_per_user:$}` or `{long_hours:days}`. The value is filled in when the plan is loaded; an unknown name
   stops the load.
 - Each target names the setting the pipeline checks (`setting:`); an unknown setting stops the load.

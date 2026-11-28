@@ -80,6 +80,11 @@ def markdown(record: dict) -> str:
         online = record["online"]
         out += ["## Independent policy test", "",
                 f"Early read · {online['early']['decision']}. Final decision · {online['decision']}.", ""]
+        if online.get("method"):
+            power = online.get("planned_power", {})
+            out += [f"Primary estimate: {online['method']}. Triggered share {online['trigger']['share']:.1%}. "
+                    + (f"Planned power {power['approximate_power']:.0%} to detect "
+                       f"+{power['minimum_effect'] * 100:.2f} pp." if power.get("approximate_power") is not None else ""), ""]
         if "effects" in online:
             out.extend(["| Metric | Incumbent | Candidate | Candidate minus incumbent (95% CI) |", "|---|---:|---:|---:|"])
             for metric, stat in online["effects"].items():
@@ -121,11 +126,15 @@ def markdown(record: dict) -> str:
     return "\n".join(out)
 
 
-# Per-step reports --------------------------------------------------------------------------------
-# One Markdown file per pipeline step, written into the release's results folder next to report.md.
-# They restate round.json in readable form so the Explain step's RAG index can cite one step at a time.
+# Stage reports -----------------------------------------------------------------------------------
+# One Markdown file per pipeline step in the release's results folder, with its figures and long tables
+# beside it (<stem>.<name>.svg / .vl.json / .csv). Each file holds the same sections as the stage page of the
+# web app, which draws these files and nothing else; the Explain step's RAG index cites them one section at a time.
+# Format: app/agents/report_format.py. Builders: app/agents/report_stages.py and report_stages_decide.py.
 
-STAGE_REPORTS = (  # (stage name in round.json, file name, other round.json sections that belong to the step)
+REPORT_FORMAT = 2  # manifest "report_format"; releases without it were written before the stage files held the pages
+
+STAGE_FILES = (  # (stage name in round.json, Markdown file, round.json sections that belong to the step)
     ("ETL", "01_etl.md", ()),
     ("Treatment", "02_treatment.md", ("treatment",)),
     ("Data diagnose", "03_data_diagnose.md", ()),
@@ -137,91 +146,67 @@ STAGE_REPORTS = (  # (stage name in round.json, file name, other round.json sect
     ("Record", "09_record.md", ("release_gates", "promotion_gates", "prior_lessons")),
     ("Monitor", "10_monitor.md", ("monitoring",)),
 )
-_MAX_ROWS = 25
-_MAX_LIST = 12
+STAGE_REPORTS = STAGE_FILES
+RECORD_STEM = "09_record"
 
 
-def _scalar(value) -> str:
-    if isinstance(value, float):
-        return f"{value:.4g}"
-    text = str(value)
-    return text if len(text) <= 200 else text[:197] + "..."
+def _builders():
+    from app.agents import report_stages as early
+    from app.agents import report_stages_decide as late
+
+    # (builder, the round.json key whose presence means the step has evidence)
+    return (
+        (early.etl, ("stages", "ETL")), (early.treatment, ("stages", "Treatment")),
+        (early.diagnostics, ("stages", "Data diagnose")), (early.estimate, ("stages", "Estimate")),
+        (early.evaluate, ("record", "evaluation")), (late.policy, ("stages", "Policy")),
+        (late.budget, ("stages", "Budget optimize")), (late.online_test, ("record", "online")),
+        (late.record_stage, None), (late.monitoring, ("record", "monitoring")),
+    )
 
 
-def _is_scalar(value) -> bool:
-    return value is None or isinstance(value, str | int | float | bool)
-
-
-def _short_list(values: list) -> str:
-    if len(values) <= _MAX_LIST:
-        return ", ".join(_scalar(v) for v in values)
-    numbers = [v for v in values if isinstance(v, int | float) and not isinstance(v, bool)]
-    if len(numbers) == len(values):
-        return f"{len(values)} values from {_scalar(min(numbers))} to {_scalar(max(numbers))}"
-    return ", ".join(_scalar(v) for v in values[:_MAX_LIST]) + f", ... ({len(values)} items)"
-
-
-def _cell(value) -> str:
-    if _is_scalar(value):
-        text = _scalar(value)
-    elif isinstance(value, list) and all(map(_is_scalar, value)):
-        text = _short_list(value)
-    else:
-        text = "(nested)"
-    return text.replace("|", "/").replace("\n", " ")
-
-
-def _table(rows: list[dict]) -> list[str]:
-    columns = list(dict.fromkeys(key for row in rows[:_MAX_ROWS] for key in row))
-    out = ["| " + " | ".join(columns) + " |", "|" + "---|" * len(columns)]
-    out += ["| " + " | ".join(_cell(row.get(c)) for c in columns) + " |" for row in rows[:_MAX_ROWS]]
-    if len(rows) > _MAX_ROWS:
-        out.append(f"\n{len(rows) - _MAX_ROWS} more rows in round.json.")
-    return out
-
-
-def _render(value, title: str, level: int, depth: int = 0) -> list[str]:
-    """A section for a nested value. Level 2 headings become separate RAG chunks, so the first nested
-    level of a step keeps level 2 and deeper levels step down."""
-    heading = "#" * min(level, 6) + " " + title
-    if isinstance(value, dict):
-        out, nested = [heading, ""], []
-        for key, item in value.items():
-            if _is_scalar(item):
-                out.append(f"- {key}: {_scalar(item)}")
-            elif isinstance(item, list) and all(map(_is_scalar, item)):
-                out.append(f"- {key}: {_short_list(item)}")
-            else:
-                nested.append((key, item))
-        out.append("")
-        for key, item in nested:
-            out += _render(item, f"{title} · {key}", 2 if depth == 0 else level + 1, depth + 1)
-        return out
-    if isinstance(value, list):
-        if value and all(isinstance(row, dict) for row in value):
-            return [heading, "", *_table(value), ""]
-        return [heading, "", "- " + _short_list(value) if all(map(_is_scalar, value)) else f"{len(value)} items", ""]
-    return [heading, "", _scalar(value), ""]
-
-
-def stage_reports(record: dict) -> dict[str, str]:
-    """File name -> Markdown for every pipeline step, including steps the round did not reach."""
+def _header(doc, number: int, stage: str, sections: tuple[str, ...], record: dict) -> None:
+    data = record["stages"].get(stage)
+    status = data.get("status", "recorded") if data else "not run"
     evidence = "Simulated users" if record["simulation"] else "Observed users"
-    reports = {}
-    for number, (stage, name, sections) in enumerate(STAGE_REPORTS, 1):
-        data = record["stages"].get(stage)
-        status = data.get("status", "recorded") if data else "not run"
-        out = [f"# Step {number} · {stage} · {record['experiment_id']} · {record['release_id']}", "",
-               f"Experiment: {record['name']} ({record['experiment_id']}). Release: {record['release_id']}. "
-               f"Evidence: {evidence}. Step status: {status}. Round decision: {record['decision']}. "
-               f"Read at {record['read_at'][:10]}. Source: round.json, stages/{stage}"
-               + "".join(f" and {section}" for section in sections if section in record) + ".", ""]
-        if record.get("blocked_reason") and not data:
-            out += ["The round stopped before this step:", "", record["blocked_reason"], ""]
-        if data:
-            out += _render({k: v for k, v in data.items() if k != "status"}, f"{stage} record", 2)
-        for section in sections:
-            if record.get(section) not in (None, [], {}):
-                out += _render(record[section], section.replace("_", " ").capitalize(), 2)
-        reports[name] = "\n".join(out).rstrip() + "\n"
-    return reports
+    doc.title(f"Step {number} · {stage} · {record['experiment_id']} · {record['release_id']}")
+    doc.text(f"Experiment: {record['name']} ({record['experiment_id']}). Release: {record['release_id']}. "
+             f"Evidence: {evidence}. Step status: {status}. Round decision: {record['decision']}. "
+             f"Read at {record['read_at'][:10]}. Source: round.json, stages/{stage}"
+             + "".join(f" and {section}" for section in sections if section in record) + ".")
+
+
+def _stage(number: int, ctx) -> dict[str, bytes]:
+    from app.agents.report_format import Doc
+
+    stage, name, sections = STAGE_FILES[number - 1]
+    builder, needs = _builders()[number - 1]
+    record = ctx.record
+    doc = Doc(name.removesuffix(".md"))
+    _header(doc, number, stage, sections, record)
+    present = needs is None or (needs[1] in record["stages"] if needs[0] == "stages" else needs[1] in record)
+    if present:
+        builder(doc, ctx)
+    else:
+        doc.note("The round stopped before this step: " + record["blocked_reason"] if record.get("blocked_reason")
+                 else "This round has no evidence for this step.")
+    return doc.files()
+
+
+def build_stages(record: dict, spec: dict, fields: dict, data_files=()) -> dict[str, bytes]:
+    """Every stage report except Record (step 9), which lists the hashes of the others: file name -> bytes."""
+    from app.agents.report_stages import Context
+
+    ctx = Context(record, spec, fields, set(data_files))
+    files: dict[str, bytes] = {}
+    for number in range(1, len(STAGE_FILES) + 1):
+        if STAGE_FILES[number - 1][1] != f"{RECORD_STEM}.md":
+            files.update(_stage(number, ctx))
+    return files
+
+
+def build_record_stage(record: dict, spec: dict, fields: dict, stored: list[dict], data_files=()) -> dict[str, bytes]:
+    """The Record report (step 9). `stored` lists (file, kind, size, sha) of every other file of the release."""
+    from app.agents.report_stages import Context
+
+    number = next(i for i, (_, name, _) in enumerate(STAGE_FILES, 1) if name == f"{RECORD_STEM}.md")
+    return _stage(number, Context(record, spec, fields, set(data_files), stored))

@@ -17,10 +17,11 @@ import streamlit as st
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from app.agents.catalog import experiments_root, registry  # noqa: E402
-from app.agents.record import read_json, verify  # noqa: E402
+from app.agents.record import next_release, read_json, verify  # noqa: E402
+from app.agents.report import REPORT_FORMAT  # noqa: E402
 from app.core.config import get_settings  # noqa: E402
 from app.data.store import Store  # noqa: E402
-from app.ui import stages as stage_reports  # noqa: E402
+from app.ui import report_view  # noqa: E402
 from app.ui.runs import (  # noqa: E402
     PHASES,
     SHORT_STAGES,
@@ -30,6 +31,7 @@ from app.ui.runs import (  # noqa: E402
     Run,
     latest_review,
     library_runs,
+    release_run_id,
     save_plan,
     save_review,
 )
@@ -107,6 +109,7 @@ def header(page: str) -> None:
 
 
 RUN_LABELS = {"coupon_30d_retention": "r001", "nsw_job_training": "r002"}
+HIDDEN_SWITCHER_RUN_ID = "coupon_30d_retention_01-run001"
 
 
 def run_label(run: Run) -> str:
@@ -123,10 +126,11 @@ def breadcrumb(run: Run | None = None, page: str = "", runs: list[Run] | None = 
     if page:
         parts.append(escape(page))
     switcher = ""
-    if run and runs and len(runs) > 1:
+    switchable_runs = [item for item in (runs or []) if item.id != HIDDEN_SWITCHER_RUN_ID]
+    if run and switchable_runs and any(item.id != run.id for item in switchable_runs):
         target = "plan" if page == "Plan" else "run"
         switches = []
-        for item in runs:
+        for item in switchable_runs:
             href = escape(url(page=target, run=item.id), quote=True)
             selected = ' seg-on" aria-current="page"' if item.id == run.id else '"'
             switches.append(f'<a class="seg{selected} href="{href}">{escape(run_label(item))} · '
@@ -236,6 +240,15 @@ def render_evidence(run: Run) -> None:
         for name in ("report.md", "round.json", "manifest.json"):
             st.download_button(f"Download {name}", lambda path=run.folder / name: path.read_bytes(),
                                file_name=name, key=f"round_{name}", on_click="ignore")
+        if load_manifest(run.folder).get("report_format", 1) >= REPORT_FORMAT:
+            export = run.folder / "exports" / "report.html"
+            if st.button("Build report.html (every stage in one file)", key=f"export_{run.id}"):
+                from app.agents.report_html import export_html
+
+                export = export_html(run.folder)
+            if export.is_file():
+                st.download_button("Download report.html", lambda: export.read_bytes(), file_name=f"{run.id}.html",
+                                   key=f"export_download_{run.id}", on_click="ignore")
     if run.plan_path:
         files = sorted(run.plan_path.parent.glob("0[2-4]_*.md"))
     else:
@@ -267,26 +280,35 @@ def render_stage(run: Run, stage: int) -> None:
         f'<span class="pill pill-{status_styles.get(status, "n")}">{stage_label}</span></div>{summary}</div>'
         f'{handoff}<h3 class="h3">Report</h3>'
     )
-    if run.record and run.folder and stage_reports.render(stage, run.record, run.folder, load_manifest(run.folder)):
-        if stage == 8:
+    if run.record and run.folder:
+        manifest = load_manifest(run.folder)
+        if manifest.get("report_format", 1) >= REPORT_FORMAT:
+            report_view.render(run.folder, manifest, stage, run.id)
+            if stage == 8:
+                render_evidence(run)
+            return
+        else:
+            st.info("This run was recorded before each stage report was saved as its own file, so the stage page "
+                    "is not available. The round report below holds its results.")
             render_evidence(run)
-        return
+            return
     if stage == 8:
         render_evidence(run)
     elif run.code == "coupon_30d_retention" and stage == 1:
         st.html("""
             <div class="proposal-report">
-              <div class="definition"><b>Treatment definition</b><p>One single-use, fixed-amount restaurant coupon
-              worth 5%, 15% or 25% of the user's personal order threshold (US$ off), valid for 168 hours. No coupon
-              is the control. The unit is the user.</p></div>
+              <div class="definition"><b>Treatment definition</b><p>One single-use discount in US dollars worth 5%,
+              15% or 25% of the customer's average historical spend per order ($25 with no order history), valid
+              for the 7-day campaign. No coupon is the control, and 5% of users are a long-term no-coupon holdout.
+              The unit is the user.</p></div>
               <b>Arms</b>
               <div class="report-table"><table>
-                <thead><tr><th>T</th><th>Policy</th><th>Discount at threshold</th><th>At a $25 threshold</th></tr></thead>
+                <thead><tr><th>T</th><th>Policy</th><th>Discount</th><th>At $25 average spend</th></tr></thead>
                 <tbody>
                   <tr><td>0</td><td>No coupon</td><td>–</td><td>$0</td></tr>
-                  <tr><td>1</td><td>Low</td><td>5%</td><td>$1.50 off</td></tr>
-                  <tr><td>2</td><td>Medium</td><td>15%</td><td>$4.00 off</td></tr>
-                  <tr><td>3</td><td>High</td><td>25%</td><td>$6.50 off</td></tr>
+                  <tr><td>1</td><td>Low</td><td>5%</td><td>$1.25 off</td></tr>
+                  <tr><td>2</td><td>Medium</td><td>15%</td><td>$3.75 off</td></tr>
+                  <tr><td>3</td><td>High</td><td>25%</td><td>$6.25 off</td></tr>
                 </tbody>
               </table></div>
               <b>Allocation</b><p>25% per arm within the main experiment.</p>
@@ -339,8 +361,9 @@ def launch_simulation(run: Run) -> None:
     if not st.button("Run simulation", key=f"simulate_{run.id}", icon=":material/play_arrow:"):
         return
 
-    first_at = pd.Timestamp.now(tz="UTC")
-    release_id = f"ui-{first_at:%Y%m%d-%H%M%S}-{uuid4().hex[:8]}"
+    # The plan's campaign calendar sets the dates; a plan without one runs from the current time.
+    first_at = spec.campaign_start_time or pd.Timestamp.now(tz="UTC")
+    release_id = next_release(experiments_root(), spec.experiment_id)
     try:
         with st.spinner("Running all eleven stages, fitting eight uplift models and logging them to MLflow. "
                         "This takes about four minutes…", show_time=True):
@@ -351,7 +374,7 @@ def launch_simulation(run: Run) -> None:
     except (OSError, ValueError) as exc:
         st.error(f"Could not complete the simulation. {exc}")
         return
-    navigate(page="run", run=f"{spec.experiment_id}--{folder.name}",
+    navigate(page="run", run=release_run_id(spec, folder.name),
              stage="1")
 
 

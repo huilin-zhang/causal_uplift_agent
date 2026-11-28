@@ -1,7 +1,8 @@
 """Record · immutable local artifacts, the release manifest, and transactional serving release pointers.
 
 One release (one run of the pipeline) is split over two folders of its experiment:
-    experiments/<experiment>/data/<release>/     generated or loaded data (snapshots, trial tables, splits)
+    experiments/<experiment>/data/<release>/     generated or loaded data (snapshots, trial tables, splits),
+                                                 one Parquet file per table
     experiments/<experiment>/results/<release>/  reports, model and manifest.json
 The manifest in the results folder hashes the files of both folders. The results folder is published last,
 so a release exists only once its manifest exists.
@@ -67,7 +68,8 @@ def provenance(experiment_files: tuple[Path, ...] = ()) -> dict:
     return {"implementation": {_shown(path): digest(path) for path in files},
             "python": platform.python_version(),
             "dependencies": {name: version(name) for name in
-                             ("numpy", "pandas", "scipy", "scikit-learn", "lightgbm", "joblib", "pydantic")}}
+                             ("numpy", "pandas", "pyarrow", "scipy", "scikit-learn", "lightgbm", "joblib", "pydantic",
+                              "altair", "vl-convert-python")}}
 
 
 def _shown(path: Path) -> str:
@@ -77,14 +79,47 @@ def _shown(path: Path) -> str:
 
 def save_trial(folder: Path, prefix: str, trial) -> None:
     for name, frame in (("assignments", trial.assignments), ("delivery", trial.deliveries),
-                        ("outcomes", trial.outcomes)):
-        export = frame.copy()
-        export.to_csv(folder / f"{prefix}_{name}.csv.gz", index=False,
-                      compression={"method": "gzip", "mtime": 0})
+                        ("outcomes", trial.outcomes), *trial.tables.items()):
+        save_frame(folder, f"{prefix}_{name}", frame)
+
+
+def table_file(name: str) -> str:
+    """File name of a saved table, e.g. table_file("train") == "train.parquet"."""
+    return f"{name}.parquet"
 
 
 def save_frame(folder: Path, name: str, frame: pd.DataFrame) -> None:
-    frame.to_csv(folder / f"{name}.csv.gz", index=False, compression={"method": "gzip", "mtime": 0})
+    """Write one table as Parquet. Parquet keeps dtypes (nullable integers, strings, time zones), and the
+    same table written by the same library versions gives the same bytes, so manifest hashes are stable."""
+    frame.to_parquet(folder / table_file(name), engine="pyarrow", compression="zstd", index=False)
+
+
+# Timestamp columns used to end in "_at". They now end in "_time". Releases saved before the rename still have
+# the old names; read_frame renames them so old and new releases load the same way.
+LEGACY_TIME_COLUMNS = {f"{name}_at": f"{name}_time" for name in (
+    "assigned", "feature", "available", "delivered", "primary_available", "long_available", "record_available",
+    "retention_available", "post_campaign_available", "campaign_start", "campaign_end", "order_completed",
+    "order_placed", "canceled", "refunded", "ticket_opened", "coupon_redeemed", "prep_started",
+    "restaurant_accepted", "food_ready", "courier_pickup", "first_order")}
+
+
+def modern_columns(frame: pd.DataFrame) -> pd.DataFrame:
+    return frame.rename(columns=LEGACY_TIME_COLUMNS)
+
+
+def read_frame(path: Path, columns: list[str] | None = None) -> pd.DataFrame:
+    return modern_columns(pd.read_parquet(path, engine="pyarrow", columns=columns))
+
+
+RUN_NAME = re.compile(r"^run(\d+)$")
+
+
+def next_release(root: Path, experiment: str) -> str:
+    """The next free run name of an experiment: run001, run002, ... Results and data folders both count."""
+    base = root / checked(experiment)
+    taken = [int(m.group(1)) for kind in (RESULTS, DATA) if (base / kind).is_dir()
+             for p in (base / kind).iterdir() if (m := RUN_NAME.match(p.name))]
+    return f"run{max(taken, default=0) + 1:03d}"
 
 
 def list_releases(root: Path, experiment: str) -> list[Path]:
@@ -163,6 +198,17 @@ def active_release(root: Path, experiment: str) -> str | None:
     with _journal(root) as conn:
         row = conn.execute("SELECT release_id FROM serving WHERE experiment = ?", (experiment,)).fetchone()
     return row[0] if row else None
+
+
+def journaled(root: Path, experiment: str, release: str) -> bool:
+    """Whether a release was ever promoted or rolled back to (its manifest digest is then on record)."""
+    checked(experiment)
+    if not (root / "release_journal.db").is_file():
+        return False
+    with _journal(root) as conn:
+        row = conn.execute("SELECT 1 FROM events WHERE experiment = ? AND release_id = ? LIMIT 1",
+                           (experiment, checked(release))).fetchone()
+    return row is not None
 
 
 def change_release(root: Path, experiment: str, release: str, reviewer: str, *, rollback: bool = False) -> str:

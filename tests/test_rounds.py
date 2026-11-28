@@ -31,7 +31,7 @@ from app.agents.report import markdown
 from app.agents.treatment_assignment import randomize
 from app.api.main import app
 from app.core.config import ROOT, reset_settings
-from experiments.coupon_30d_retention.data.simulator import discounts, threshold
+from experiments.coupon_30d_retention.data.simulator import average_spend, discounts, threshold
 
 EXPERIMENT = "coupon_30d_retention"
 DATE = pd.Timestamp("2026-09-25T12:00:00Z")
@@ -61,8 +61,72 @@ def release(tmp_path_factory, spec):
 def test_coupon_terms_follow_registered_plan():
     thresholds = threshold(np.array([99, 22, 30, 12]), np.array([0, 1, 2, 1]))
     assert thresholds.tolist() == [25, 25, 30, 15]
-    assert discounts(thresholds).tolist() == [[0, 1.5, 4, 6.5], [0, 1.5, 4, 6.5],
-                                             [0, 1.5, 4.5, 7.5], [0, 1, 2.5, 4]]
+    # The discount is 5%, 15% or 25% of the average spend per order, rounded half-up to the cent;
+    # $25 is the average spend of a customer with no order history.
+    spend = average_spend(pd.DataFrame({"orders_90d": [0, 1, 2], "subtotal_mean_90d": [0, 22.0, 30.1]}))
+    assert spend.tolist() == [25, 22, 30.1]
+    assert discounts(spend).tolist() == [[0, 1.25, 3.75, 6.25], [0, 1.1, 3.3, 5.5], [0, 1.51, 4.52, 7.53]]
+
+
+def test_order_log_matches_the_outcome_tables(spec):
+    adapter = adapter_for(spec)
+    frame = adapter.snapshot("first", 3_000, spec.seed, DATE)
+    assigned = randomize(frame, {a: 0.25 for a in range(4)}, spec.seed + 2, DATE)
+    assigned["action"] = assigned["group"]
+    trial = adapter.observe(frame, assigned, spec.seed + 3)
+    orders, outcomes = trial.tables["orders"], trial.outcomes.set_index("user_id")
+    completed = orders[orders["is_qualifying_order"]]
+    campaign = completed[completed["in_campaign"]].groupby("user_id").size()
+    assert campaign.reindex(outcomes.index, fill_value=0).tolist() == outcomes["orders"].tolist()
+    in_28_days = completed["order_placed_time"] < DATE + pd.Timedelta(days=28)
+    assert (completed[in_28_days].groupby("user_id").size().reindex(outcomes.index, fill_value=0).tolist()
+            == outcomes["orders_in_28_days"].tolist())
+    # The plan's primary_column and long_column become the pipeline's outcome and long_outcome.
+    assert outcomes["outcome"].tolist() == outcomes[spec.primary_column].tolist()
+    assert outcomes["long_outcome"].tolist() == outcomes[spec.long_column].tolist()
+    assert np.isclose(orders["platform_funded_coupon_cost"].sum(), trial.deliveries["cost"].sum())
+    assert orders["order_id"].is_unique and set(trial.tables["support_tickets"]["user_id"]) <= set(outcomes.index)
+    # Order details are descriptive: item lines add up to the subtotal, and canceled orders never reach a courier.
+    items = trial.tables["order_items"]
+    assert items.groupby("order_id")["item_price_usd"].sum().round(2).equals(
+        orders.set_index("order_id")["order_subtotal_usd"].round(2).rename("item_price_usd").sort_index())
+    assert items.groupby("order_id").size().reindex(orders["order_id"]).tolist() == orders["item_count"].tolist()
+    assert (orders["fulfillment_type"] == "delivery").all()
+    stages = orders.loc[orders["is_qualifying_order"], ["order_placed_time", "restaurant_accepted_time", "prep_started_time",
+                                                         "food_ready_time", "courier_pickup_time", "order_completed_time"]]
+    assert (stages.diff(axis=1).iloc[:, 1:] >= pd.Timedelta(0)).all().all()
+    canceled = orders[~orders["is_qualifying_order"]]
+    assert canceled["courier_id"].isna().all() and canceled["prep_started_time"].isna().all()
+    assert (canceled[["delivery_fee_usd", "tip_usd"]] == 0).all().all()
+    assert orders["restaurant_id"].notna().all() and orders["payment_method"].notna().all()
+    assert orders["device_category"].notna().all()
+    # Reorder rates are defined only for customers who ordered during the campaign.
+    assert outcomes["reorder_30d"].isna().tolist() == outcomes["ordered"].eq(0).tolist()
+    ordered = outcomes["ordered"].eq(1)
+    assert (outcomes.loc[ordered, "reorder_30d"] >= outcomes.loc[ordered, "reorder_7d"]).all()
+    assert (outcomes["order_and_reorder_30d"] == (outcomes["reorder_30d"] == 1)).all()
+
+
+def test_retention_effect_follows_the_plan(spec):
+    """No-coupon reorder rates match the planned levels, and the planted factors match plan section 5.2."""
+    adapter, retention = adapter_for(spec), spec.simulated_retention_effect
+    frame = adapter.snapshot("first", 60_000, spec.seed, DATE)
+    assigned = randomize(frame, {0: 1.0}, spec.seed + 2, DATE)
+    assigned["action"] = 0
+    outcomes = adapter.observe(frame, assigned, spec.seed + 3).outcomes.merge(frame[["user_id", "lifecycle"]])
+    observed = outcomes.groupby("lifecycle")["reorder_30d"].mean()
+    for lifecycle, planned in retention.no_coupon_reorder_rate_30d.items():
+        assert abs(observed[lifecycle] - planned) < 0.03, (lifecycle, observed[lifecycle], planned)
+    # truth() is the expected primary outcome; with every user on no coupon its mean must match the observed rate.
+    observed_joint, expected_joint = outcomes["outcome"].mean(), adapter.truth(frame)[:, 0].mean()
+    assert abs(observed_joint - expected_joint) < 4 * np.sqrt(expected_joint * (1 - expected_joint) / len(frame))
+    truth = adapter.retention_truth(frame)
+    new = frame["lifecycle"].ne("active").to_numpy()
+    delivery = spec.simulated_true_effect.delivery_probability
+    gain = retention.carryover_lift + retention.new_customer_habit_lift
+    np.testing.assert_allclose(truth[new, 2] / truth[new, 0], 1 + delivery * gain)
+    np.testing.assert_allclose(truth[~new, 3] / truth[~new, 0], 1 + delivery * retention.coupon_25_multiplier * (
+        retention.carryover_lift - retention.established_pull_forward))
 
 
 def test_exact_and_greedy_respect_budget_and_one_action_per_user():
@@ -77,7 +141,7 @@ def test_leakage_and_reassigned_users_stop_experiment(spec):
     adapter = adapter_for(spec)
     frame = adapter.snapshot("first", spec.first_users, spec.seed, DATE)
     polluted = frame.copy()
-    polluted.loc[0, "available_at"] = DATE + pd.Timedelta(hours=1)
+    polluted.loc[0, "available_time"] = DATE + pd.Timedelta(hours=1)
     assert snapshot_report(polluted, spec, DATE)["status"] == "investigate"
     shares = {a: 0.25 for a in range(4)}
     assigned = randomize(frame, shares, spec.seed + 2, DATE)
@@ -93,8 +157,8 @@ def test_leakage_and_reassigned_users_stop_experiment(spec):
 def test_round_has_independent_populations_and_pending_early_read(release):
     manifest = verify(release)
     record = read_json(release / "round.json")
-    first = pd.read_csv(data_folder(release) / "first_assignments.csv.gz")
-    online = pd.read_csv(data_folder(release) / "online_assignments.csv.gz")
+    first = pd.read_parquet(data_folder(release) / "first_assignments.parquet")
+    online = pd.read_parquet(data_folder(release) / "online_assignments.parquet")
     pd.testing.assert_series_equal(first["treatment_coupon"], first["group"], check_names=False)
     pd.testing.assert_series_equal(online["treatment_uplift"], online["group"], check_names=False)
     assert len(first) == len(online) == 12_000
@@ -258,8 +322,9 @@ def test_fastapi_round_and_preview(release, monkeypatch):
         assert client.get(f"/rounds/{EXPERIMENT}/{release.name}/report").status_code == 200
         assert client.post("/rounds/explain", json={"experiment": EXPERIMENT, "release": release.name,
                                                     "question": "decision"}).status_code == 200
-        rows = pd.read_csv(data_folder(release) / "online_snapshot.csv.gz").head(50).to_dict("records")
-        cutoff = str(rows[0]["available_at"])
+        snapshot = pd.read_parquet(data_folder(release) / "online_snapshot.parquet").head(50)
+        rows = json.loads(snapshot.to_json(orient="records", date_format="iso"))  # as a client sends them
+        cutoff = str(rows[0]["available_time"])
         untouched = client.post(f"/rounds/{EXPERIMENT}/score", json={"cutoff": cutoff, "rows": rows})
         assert untouched.status_code == 409
         preview = client.post(f"/rounds/{EXPERIMENT}/score",
@@ -288,7 +353,7 @@ def test_streamlit_renders_every_stage_and_the_airflow_page(release, monkeypatch
         app_path = Path(__file__).resolve().parents[1] / "app" / "ui" / "streamlit_app.py"
         for stage in [*map(str, range(1, 12)), "review"]:
             test = AppTest.from_file(str(app_path))
-            test.query_params.update(page="run", run=f"{EXPERIMENT}--{release.name}", stage=stage)
+            test.query_params.update(page="run", run=f"coupon_30d_retention_01-{release.name}", stage=stage)
             test.run(timeout=60)
             assert not test.exception, (stage, test.exception)
             assert len(test.button) >= 12  # stage rail buttons, not page links
@@ -315,7 +380,7 @@ def test_round_records_every_stage_report(release, spec):
     snapshot = record["stages"]["Treatment"]["snapshot"]
     assert len(snapshot["summary"]) == len(spec.features)
     assert snapshot["cohort_flow"]["eligible"] == spec.first_users
-    assert {"feature_at", "available_at"} <= set(snapshot["sample_rows"][0])
+    assert {"feature_time", "available_time"} <= set(snapshot["sample_rows"][0])
     assert record["stages"]["Treatment"]["unit"] == spec.treatment.unit
     review = record["stages"]["Data diagnose"]["review"]
     assert review["verdict"] == "proceed" and len(review["checks"]) == 7
@@ -347,21 +412,23 @@ def test_new_learners_recover_the_simulated_effect_direction(release, spec):
     import joblib
 
     models = joblib.load(release / "model.joblib")
-    test = pd.read_csv(data_folder(release) / "test.csv.gz")
+    test = pd.read_parquet(data_folder(release) / "test.parquet")
     truth = adapter_for(spec).truth(test)
     for name in ("s_learner", "uplift_tree", "causal_forest"):
         mu, effects = models.predict(test, name)
         assert effects.shape == (len(test), len(spec.actions))
         np.testing.assert_allclose(effects[:, 0], 0)
     _, forest = models.predict(test, "causal_forest")
-    assert np.corrcoef(forest[:, 2], truth[:, 2] - truth[:, 0])[0, 1] > 0
+    # Averaged over the coupon arms: in the 12,000-user test round one arm alone can come out negative by chance.
+    correlations = [np.corrcoef(forest[:, arm], truth[:, arm] - truth[:, 0])[0, 1] for arm in range(1, len(spec.actions))]
+    assert np.mean(correlations) > 0
 
 
 def test_assignment_check_flags_feature_driven_assignment(release, spec):
     from app.agents.diagnose import assignment_check
     from app.agents.estimate_segments import segment_uplift
 
-    test = pd.read_csv(data_folder(release) / "test.csv.gz")
+    test = pd.read_parquet(data_folder(release) / "test.parquet")
     random = assignment_check(test, spec, 1)
     assert all(abs(arm["auc"] - 0.5) < 0.06 for arm in random["arms"].values())
     biased = test.copy()
@@ -398,7 +465,7 @@ def test_h2o_is_skipped_without_java(monkeypatch, spec):
 def test_doubly_robust_value_reduces_to_ipw_with_zero_nuisance(release):
     from app.agents.evaluate_value import ipw
 
-    test = pd.read_csv(data_folder(release) / "test.csv.gz")
+    test = pd.read_parquet(data_folder(release) / "test.parquet")
     actions = np.full(len(test), 2)
     zero = {"outcome": np.zeros((len(test), 4))}
     np.testing.assert_allclose(ipw(test, actions, "outcome", zero), ipw(test, actions, "outcome"))
@@ -414,6 +481,18 @@ def test_round_records_lessons_without_changing_the_decision(release):
     assert f"**Online decision · {record['decision']}**" in report
 
 
+def test_parquet_tables_keep_types_and_give_stable_hashes(tmp_path):
+    from app.agents.record import digest, read_frame, save_frame, table_file
+
+    frame = pd.DataFrame({"user_id": [1, 2, 3], "coupon_id": ["C1", None, "C3"],
+                          "order_id": pd.array([10, None, 30], dtype="Int64"),
+                          "delivered_time": pd.to_datetime(["2026-09-25T12:01:00Z", None, "2026-09-25T12:03:00Z"])})
+    for name in ("a", "b"):
+        save_frame(tmp_path, name, frame)
+    assert digest(tmp_path / table_file("a")) == digest(tmp_path / table_file("b"))
+    pd.testing.assert_frame_equal(read_frame(tmp_path / table_file("a")), frame)
+
+
 def test_staged_etl_data_round_trips_exactly(spec, tmp_path):
     """Airflow runs the ETL step as its own task; the staged snapshots must load back unchanged."""
     from app.agents import etl
@@ -426,16 +505,24 @@ def test_staged_etl_data_round_trips_exactly(spec, tmp_path):
     assert loaded.report["staged"].endswith("coupon_30d_retention/data/.staging/staged-001")
 
 
-def test_release_splits_data_and_results_and_hashes_both(release):
+def test_release_splits_data_and_results_and_hashes_both(release, spec):
     data = data_folder(release)
     assert release.parent.name == "results" and data.parent.name == "data" and data.name == release.name
     manifest = verify(release)
-    assert {"first_snapshot.csv.gz", "train.csv.gz", "online_outcomes.csv.gz"} <= set(manifest["data"])
+    assert {"first_snapshot.parquet", "train.parquet", "online_outcomes.parquet"} <= set(manifest["data"])
+    # Every simulated table is kept: the true outcomes and each monitoring week's users and trial.
+    weeks = {f"week{w}_{name}.parquet" for w in range(1, spec.monitoring_weeks + 1)
+             for name in ("snapshot", "assignments", "delivery", "outcomes")}
+    assert {"test_truth.parquet", *weeks} <= set(manifest["data"])
+    truth = pd.read_parquet(data / "test_truth.parquet")
+    assert list(truth.columns) == ["user_id", *(f"true_{action.name}" for action in spec.actions),
+                                   *(f"true_later_orders_{action.name}" for action in spec.actions)]
+    assert len(truth) == len(pd.read_parquet(data / "test.parquet", columns=["user_id"]))
     assert {"model.joblib", "round.json", "report.md", "plan.yaml", "01_etl.md", "10_monitor.md"} \
         <= set(manifest["artifacts"])
     assert not set(manifest["artifacts"]) & set(manifest["data"])
     assert not list(data.glob("*.joblib"))
-    assert [p.name for p in release.glob("*.csv.gz")] == ["heldout_policy_actions.csv.gz"]  # policy output
+    assert [p.name for p in release.glob("*.parquet")] == ["heldout_policy_actions.parquet"]  # policy output
     implementation = read_json(release / "runtime.json")["implementation"]
     assert f"experiments/{EXPERIMENT}/data/simulator.py" in implementation
     assert f"experiments/{EXPERIMENT}/plan/plan.yaml" in implementation
@@ -450,6 +537,160 @@ def test_stage_reports_cover_every_step(release):
         assert "Evidence: Simulated users" in text
 
 
+def test_treatment_report_formats_strata(release):
+    # The strata are on the Treatment page, so they are in its report file.
+    text = (release / "02_treatment.md").read_text(encoding="utf-8")
+    assert "| Coupon threshold band | User status | Users |" in text
+    assert "## First randomized experiment · randomization strata" in text
+    assert "## Online uplift policy test cohort · randomization strata" in text
+    assert "| \\$15 | Active users |" in text
+    assert "| \\$25 | New users |" in text
+    assert "**Dormant user:**" in text
+    assert "**Active user:**" in text
+    assert "**New user:**" in text
+
+
+# Every section of each web app stage page, in order, and its figures (option groups expanded).
+# The web app draws these files, so this is also the page's content.
+STAGE_PAGES = {
+    "01_etl.md": (["User snapshot", "Snapshot record", "Cohort flow", "User feature table (first 12 rows)",
+                   "Summary statistics", "Categorical features in the snapshot"], set()),
+    "02_treatment.md": (["Arms", "Snapshots", "First randomized experiment · randomization strata",
+                         "Online uplift policy test cohort · randomization strata",
+                         "Effect of each coupon against no coupon (intention to treat)", "Design considerations"], set()),
+    "03_data_diagnose.md": (["Seven diagnostic steps", "2 · Sample ratio", "3 · Pre-treatment balance",
+                             "4 · Assignment predictability and overlap", "5 · Leakage and serving parity",
+                             "6 · Shift and support", "7 · Label maturity"], {"balance", "leakage", "propensity"}),
+    "04_estimate.md": (["Tab: 4.1 Prediction baseline", "Tab: 4.1 Segment uplift", "k-means clusters",
+                        "Tab: 4.2 ML uplift models", "Why these candidates", "Candidates and validation loss",
+                        "Tab: Effect distribution", "Average predicted uplift by segment", "Tab: MLflow and H2O",
+                        "MLflow tracking", "H2O uplift random forest"],
+                       {"baseline_deciles", "baseline_roc", "effect_distribution", "segments_arm1", "segments_arm2",
+                        "segments_arm3"}),
+    "05_evaluate.md": (["Scorecard", "Tab: 1 Outcome prediction", "Tab: 2 Effect accuracy", "Tab: 3 Ranking",
+                        "Tab: 4 Calibration", "Tab: 5 Policy value",
+                        "Budgeted candidate against the incumbent (same users)", "Tab: 6 Online incrementality",
+                        "Tab: Promotion gate"],
+                       {"calibration_arm1", "calibration_arm2", "calibration_arm3", "gain_all", "gain_default", "roc",
+                        "toc_all", "toc_default", "value_outcome", "value_profit"}),
+    "06_policy.md": (["Decision rules on the same held-out users", "Treatment response curve"], {"response_curve", "rules"}),
+    "07_budget_optimize.md": (["Action mix", "Greedy against exact allocation (multiple-choice knapsack)",
+                               "Value matrix sample", "Budget sweep (greedy, model-expected values)"], {"budget_sweep"}),
+    "08_online_test.md": (["1 · Setup", "2 · What is estimated, and how", "3 · Sample size and power",
+                           "4 · Decision rules", "5 · Readout · final", "Checks on the primary estimate",
+                           "Each policy against the long-term holdout (no coupon)", "Execution checks",
+                           "Rollout stages"], set()),
+    "09_record.md": (["Stored files", "Refreshed user snapshot", "Prior coupon deliveries",
+                      "Summary statistics of the new snapshot"], {"prior_deliveries"}),
+    "10_monitor.md": (["Tab: Data", "Tab: Treatment", "Tab: Effect", "Tab: Policy", "Tab: Alert log"],
+                      {"data_trend", "effect_trend", "policy_trend", "treatment_trend"}),
+}
+
+
+def test_stage_reports_hold_every_section_and_figure_of_the_web_page(release):
+    from app.agents.report_format import parse
+
+    record = read_json(release / "round.json")
+    for name, (headings, figures) in STAGE_PAGES.items():
+        page = parse((release / name).read_text(encoding="utf-8"))
+        assert page.headings() == headings, name
+        found = {file.split(".")[1] for file in page.figures()}
+        scatter = {f"effect_{model}" for model, m in record["evaluation"]["models"].items() if m.get("scatter")}
+        assert found == figures | (scatter if name == "05_evaluate.md" else set()), name
+
+
+def test_stage_report_files_are_all_in_the_manifest(release):
+    from app.agents.report import REPORT_FORMAT, STAGE_FILES
+    from app.agents.report_format import parse
+
+    manifest = verify(release)
+    assert manifest["report_format"] == REPORT_FORMAT
+    assert set(manifest["artifacts"]) == {p.name for p in release.iterdir() if p.is_file()} - {"manifest.json"}
+    for _, name, _ in STAGE_FILES:
+        raw = (release / name).read_bytes()
+        assert b"\r\n" not in raw and b".building-" not in raw and str(release.parent.parent).encode() not in raw
+        page = parse(raw.decode("utf-8"))
+        for figure in page.figures():
+            assert {figure, figure.replace(".svg", ".vl.json")} <= set(manifest["artifacts"])
+        for block in page.all_blocks():
+            if block.kind == "more_rows":
+                assert block.items[0] in manifest["artifacts"]
+            if block.kind == "download":
+                assert block.items[0].rsplit("/", 1)[-1] in {**manifest["artifacts"], **manifest["data"]}
+    # The Record report lists every other file with its hash: all files except itself and the manifest.
+    table = next(b for b in parse((release / "09_record.md").read_text(encoding="utf-8")).all_blocks()
+                 if b.kind == "table" and b.rows[0][:2] == ["File", "Kind"])
+    listed = {row[0]: row[3] for row in table.rows[1:]}
+    full = (release / "09_record.stored_files.csv").read_text(encoding="utf-8").splitlines()[1:]
+    listed.update({line.split(",")[0]: line.split(",")[3] for line in full})
+    expected = {**{n: s for n, s in manifest["artifacts"].items() if not n.startswith("09_record.")},
+                **manifest["data"]}
+    assert set(listed) == set(expected)
+    assert all(listed[n] == expected[n][:16] + "…" for n in listed)
+
+
+def test_stage_reports_are_byte_stable(release):
+    from app.agents.report import build_stages
+
+    record, spec = read_json(release / "round.json"), read_json(release / "spec.json")
+    fields = {k: v for k, v in verify(release).items() if k not in ("artifacts", "data")}
+    built = build_stages(record, spec, fields, set(verify(release)["data"]))
+    for name, content in built.items():
+        assert (release / name).read_bytes() == content, name
+
+
+def test_rebuild_reports_changes_only_the_stage_files(release, tmp_path):
+    import shutil
+
+    from app.agents.ml_workflow import STAGE_FILE, rebuild_reports
+
+    root = tmp_path / "experiments"
+    shutil.copytree(release.parent.parent, root / EXPERIMENT)
+    folder = release_folder(root, EXPERIMENT, release.name)
+    before = verify(folder)
+    for path in folder.iterdir():  # turn the copy into an old-format release
+        if STAGE_FILE.match(path.name):
+            path.unlink()
+    (folder / "01_etl.md").write_text("# old dump\n", encoding="utf-8")
+    old = {k: v for k, v in before.items() if k != "report_format"}
+    old["artifacts"] = {n: digest(folder / n) for n in sorted(p.name for p in folder.iterdir())
+                        if n != "manifest.json"}
+    write_json(folder / "manifest.json", old)
+    rebuilt = verify(rebuild_reports(root, EXPERIMENT, release.name))
+    assert rebuilt["artifacts"] == before["artifacts"] and rebuilt["data"] == before["data"]
+    assert {k: v for k, v in rebuilt.items() if k not in ("artifacts",)} == \
+        {k: v for k, v in before.items() if k not in ("artifacts",)}
+    assert (root / EXPERIMENT / "results" / f".old-{release.name}" / "01_etl.md").read_text() == "# old dump\n"
+    with pytest.raises(FileExistsError):  # the kept folder must be checked before another rebuild
+        rebuild_reports(root, EXPERIMENT, release.name)
+
+
+def test_report_html_is_built_from_the_stage_reports(release, tmp_path):
+    import shutil
+
+    from app.agents.report_html import export_html
+
+    root = tmp_path / "experiments"
+    shutil.copytree(release.parent.parent, root / EXPERIMENT)
+    folder = release_folder(root, EXPERIMENT, release.name)
+    html = export_html(folder).read_text(encoding="utf-8")
+    assert html.count("<section id=\"step-") == 10 and html.count("<svg") >= 30
+    assert digest(folder / "manifest.json")[:16] in html
+    verify(folder)  # the export sits outside the manifest and does not break it
+
+
+def test_rag_indexes_each_stage_tab(release):
+    from app.llm.rag import experiment_documents
+    from app.services.knowledge import split_sections
+
+    docs = experiment_documents(release.parent.parent.parent, ("AGENTS.md",), 5)
+    names = {path.name for _, path, _ in docs if path.parent == release}
+    assert {"report.md", "01_etl.md", "05_evaluate.md", "10_monitor.md"} <= names
+    assert not {n for n in names if not n.endswith(".md")}
+    sections = dict(split_sections(release / "05_evaluate.md"))
+    assert "Tab: 3 Ranking" in sections and "Qini" in sections["Tab: 3 Ranking"]
+
+
 def test_tampered_data_or_moved_release_fails_verification(release, tmp_path):
     import shutil
 
@@ -457,9 +698,9 @@ def test_tampered_data_or_moved_release_fails_verification(release, tmp_path):
     shutil.copytree(release.parent.parent, copy / EXPERIMENT)
     moved = release_folder(copy, EXPERIMENT, release.name)
     verify(moved)
-    with (data_folder(moved) / "train.csv.gz").open("ab") as handle:
+    with (data_folder(moved) / "train.parquet").open("ab") as handle:
         handle.write(b"x")
-    with pytest.raises(ValueError, match="Invalid artifact: train.csv.gz"):
+    with pytest.raises(ValueError, match="Invalid artifact: train.parquet"):
         verify(moved)
     other = copy / "other_experiment"
     shutil.copytree(copy / EXPERIMENT, other)

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 
@@ -12,7 +14,8 @@ from app.agents.estimate_segments import engagement
 from app.agents.etl import extract
 from app.agents.online_test import mean_difference
 from app.agents.policy import policy_arrays
-from app.agents.treatment_assignment import randomize
+from app.agents.record import save_frame, save_trial
+from app.agents.treatment_assignment import randomize, stable_uniform
 
 
 def monitor(reference: pd.DataFrame, current: pd.DataFrame, online: dict, models: FittedModels,
@@ -53,7 +56,7 @@ def _alerts(weeks: list[dict], spec: RoundSpec, probabilities: np.ndarray) -> li
             (bool(w["effect"]["cumulative_lift"]) and w["effect"]["cumulative_lift"]["upper"] < -spec.online.harm_margin,
              "Effect", "cumulative lift vs holdout", "Pause the ramp and follow the rollback rule"),
             (bool(w["policy"]["cumulative_long"]) and w["policy"]["cumulative_long"]["upper"] < -spec.online.long_margin,
-             "Policy", "cumulative 28-day orders vs holdout", "Review the long-term guardrail"),
+             "Policy", "cumulative long-window outcome vs holdout", "Review the long-term guardrail"),
         ]
         alerts.extend({"week": w["week"], "dimension": dimension, "metric": metric, "action": action}
                       for hit, dimension, metric, action in checks if hit)
@@ -61,12 +64,15 @@ def _alerts(weeks: list[dict], spec: RoundSpec, probabilities: np.ndarray) -> li
 
 
 def weekly_monitoring(reference: pd.DataFrame, models: FittedModels, adapter: ExperimentAdapter, spec: RoundSpec,
-                      start: pd.Timestamp, serve_candidate: bool) -> dict:
+                      start: pd.Timestamp, serve_candidate: bool, save_to: Path | None = None) -> dict:
     """Simulated production weeks after the policy test: data, treatment, effect and policy monitors.
 
+    With `save_to` (the release's data folder), each week's users and trial are saved there as
+    week<w>_snapshot, week<w>_assignments, week<w>_delivery and week<w>_outcomes (.parquet).
+
     Users come from the adapter's own generative process with fixed seeds; nothing is shifted on purpose.
-    Each weekly cohort is read when its 7-day label matures; its 28-day label is read only if it has matured
-    by the dashboard date (the last cohort's 7-day read). The harm and long-term rules use the cumulative
+    Each weekly cohort is read when its primary label matures; its long-window label is read only if it has
+    matured by the dashboard date (the last cohort's primary read). The harm and long-term rules use the cumulative
     comparison with the holdout, with Bonferroni-adjusted intervals over the planned number of looks.
     """
     from scipy.stats import norm
@@ -85,7 +91,8 @@ def weekly_monitoring(reference: pd.DataFrame, models: FittedModels, adapter: Ex
         frame = extract(adapter, "week", spec.weekly_users, spec.seed + 200 + week, cutoff)  # ETL generates the week
         frame = frame.sort_values("user_id").reset_index(drop=True)
         outside, drift = support(reference, frame, spec.features)
-        assigned = randomize(frame, shares, spec.seed + 250 + week, cutoff)
+        # Same salt every week: a user seen in several weeks must stay in the same arm.
+        assigned = randomize(frame, shares, spec.seed + 250, cutoff)
         assigned["action"] = 0
         serving = assigned["group"].eq(1).to_numpy()
         cohort = frame.loc[serving]
@@ -93,18 +100,21 @@ def weekly_monitoring(reference: pd.DataFrame, models: FittedModels, adapter: Ex
                                       incumbent=not serve_candidate)
         assigned.loc[serving, "action"] = actions
         explore = assigned["group"].eq(-2).to_numpy()
-        rng = np.random.default_rng(spec.seed + 270 + week)
         # Exploration uses the design probabilities over actions the user is eligible for, as in run_online.
         weights = np.isfinite(adapter.limits(frame.loc[explore])) * probabilities
         weights /= weights.sum(axis=1, keepdims=True)
-        draws = (rng.random(len(weights))[:, None] > weights.cumsum(axis=1)).sum(axis=1)
+        u = stable_uniform(assigned.loc[explore, "user_id"], spec.seed + 270)
+        draws = (u[:, None] > weights.cumsum(axis=1)).sum(axis=1)
         assigned.loc[explore, "action"] = np.minimum(draws, len(spec.actions) - 1)
         trial = adapter.observe(frame, assigned.copy(), spec.seed + 300 + week)
+        if save_to is not None:
+            save_frame(save_to, f"week{week}_snapshot", frame)
+            save_trial(save_to, f"week{week}", trial)
         data = (assigned.merge(frame.drop(columns="stratum"), on="user_id")
                 .merge(trial.deliveries, on="user_id").merge(trial.outcomes, on="user_id"))
         data["profit"] = data["gross_value"] - data["cost"]
-        primary_ready = data["primary_available_at"] <= read_at
-        long_ready = data["long_available_at"] <= read_at
+        primary_ready = data["primary_available_time"] <= read_at
+        long_ready = data["long_available_time"] <= read_at
         data.loc[~primary_ready, ["outcome", "profit", "cost"]] = np.nan
         data.loc[~long_ready, "long_outcome"] = np.nan
         live, holdout = data[data["group"].eq(1)], data[data["group"].eq(-1)]

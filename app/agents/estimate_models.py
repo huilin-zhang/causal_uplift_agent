@@ -31,7 +31,7 @@ DESCRIPTIONS = {
 class UpliftTree:
     """Honest transformed-outcome tree for one action against control.
 
-    With known pair propensity e = 0.5, Z = Y (W - e) / (e (1 - e)) has E[Z | x] = tau(x), so a regression
+    With known pair propensity e = 0.5, Z = Y (T - e) / (e (1 - e)) has E[Z | x] = tau(x), so a regression
     tree on Z splits where the effect differs. The tree is grown on one half of the training rows and each
     leaf's effect is re-estimated as a difference in means on the other half (Athey and Imbens 2016).
     """

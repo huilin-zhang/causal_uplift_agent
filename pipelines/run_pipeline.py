@@ -8,8 +8,10 @@ about an experiment or a run. Examples, from agent/:
     python -m pipelines.run_pipeline new my_experiment_01 --name "My experiment"
     python -m pipelines.run_pipeline render-plan coupon_30d_retention
     python -m pipelines.run_pipeline list
-    python -m pipelines.run_pipeline run coupon_30d_retention --first-at 2026-09-25T12:00:00Z
+    python -m pipelines.run_pipeline run coupon_30d_retention
     python -m pipelines.run_pipeline verify coupon_30d_retention run-20261125T101500Z
+    python -m pipelines.run_pipeline rebuild-reports coupon_30d_retention run003
+    python -m pipelines.run_pipeline export-html coupon_30d_retention run003
     python -m pipelines.run_pipeline ask "Why was the decision hold?" --experiment coupon_30d_retention
 """
 
@@ -52,18 +54,21 @@ def main() -> None:
     run = sub.add_parser("run", help="Run the whole pipeline once for an experiment")
     run.add_argument("experiment")
     run.add_argument("--release", help="Release name (default: run-<UTC time>)")
-    run.add_argument("--first-at", required=True, help="First assignment time, ISO with timezone")
+    run.add_argument("--first-at", help="First assignment time, ISO with timezone "
+                     "(default: local midnight of the plan's campaign_start_date)")
     run.add_argument("--mlflow", action="store_true")
     run.add_argument("--ci", action="store_true", help="Smaller simulated populations for integration tests")
     ask = sub.add_parser("ask", help="Ask the LLM layer (Explain with RAG) about an experiment or a release")
     ask.add_argument("question")
     ask.add_argument("--experiment", help="Explain one experiment; with --release, one of its runs")
     ask.add_argument("--release", help="Release to explain (default: the newest release of --experiment)")
-    for name in ("verify", "promote", "rollback"):
-        action = sub.add_parser(name)
+    helps = {"rebuild-reports": "Rewrite a release's stage reports from its round.json (not for a promoted release)",
+             "export-html": "Write results/<release>/exports/report.html, one file with every stage report"}
+    for name in ("verify", "promote", "rollback", "rebuild-reports", "export-html"):
+        action = sub.add_parser(name, help=helps.get(name))
         action.add_argument("experiment")
         action.add_argument("release")
-        if name != "verify":
+        if name in ("promote", "rollback"):
             action.add_argument("--reviewer", required=True)
     args = parser.parse_args()
     if args.command == "new":
@@ -94,6 +99,16 @@ def main() -> None:
         manifest = verify(release_folder(args.root, args.experiment, args.release))
         print(f"Verified {manifest['release_id']}: {len(manifest['artifacts'])} result files, "
               f"{len(manifest.get('data', {}))} data files.")
+    elif args.command == "rebuild-reports":
+        from app.agents.ml_workflow import rebuild_reports
+
+        folder = rebuild_reports(args.root, args.experiment, args.release)
+        print(f"Rebuilt the stage reports of {args.release}: {folder}")
+        print(f"  previous files kept in: {folder.parent / ('.old-' + args.release)}")
+    elif args.command == "export-html":
+        from app.agents.report_html import export_html
+
+        print(export_html(release_folder(args.root, args.experiment, args.release)))
     else:
         print(change_release(args.root, args.experiment, args.release, args.reviewer, rollback=args.command == "rollback"))
 
@@ -104,8 +119,11 @@ def _run(parser: argparse.ArgumentParser, args: argparse.Namespace, spec) -> Non
     if args.ci:
         spec = spec.model_copy(update={"first_users": min(spec.first_users, 12_000), "bootstrap_reps": 100,
                                      "online": spec.online.model_copy(update={"users": min(spec.online.users, 12_000)})})
+    first_at = pd.Timestamp(args.first_at) if args.first_at else spec.campaign_start_time
+    if first_at is None:
+        parser.error("Give --first-at, or set campaign_start_date and city_time_zone in plan.yaml.")
     release = args.release or f"run-{pd.Timestamp.now(tz='UTC'):%Y%m%dT%H%M%SZ}"
-    location = run_round(spec, adapter_for(spec), args.root, release, pd.Timestamp(args.first_at),
+    location = run_round(spec, adapter_for(spec), args.root, release, first_at,
                          enable_mlflow=args.mlflow)
     record = read_json(location / "round.json")
     print(f"Release {release}  [{record['decision']}]")

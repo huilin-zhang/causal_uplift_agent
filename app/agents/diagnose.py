@@ -23,6 +23,18 @@ def _hanley_se(auc: float, positives: int, negatives: int) -> float:
                           + (negatives - 1) * (q2 - auc ** 2)) / (positives * negatives)))
 
 
+def _density(values: np.ndarray, grid: np.ndarray) -> list[float]:
+    """Smooth density curve (Gaussian kernel): the area under it is 1, so groups of any size compare fairly."""
+    from scipy.ndimage import gaussian_filter1d
+
+    step = grid[1] - grid[0]
+    counts = np.histogram(values, np.append(grid - step / 2, grid[-1] + step / 2))[0].astype(float)
+    # Silverman's rule sets the smoothing width; the floor keeps near-constant scores from becoming a needle.
+    width = max(1.06 * float(np.std(values)) * len(values) ** -0.2, 2 * step)
+    smooth = gaussian_filter1d(counts, width / step, mode="constant")
+    return (smooth / max(smooth.sum() * step, 1e-12)).tolist()
+
+
 def assignment_check(joined: pd.DataFrame, spec: RoundSpec, seed: int) -> dict:
     """Can pre-treatment features predict the assigned arm? Out-of-fold ROC AUC for each arm vs control.
 
@@ -35,6 +47,7 @@ def assignment_check(joined: pd.DataFrame, spec: RoundSpec, seed: int) -> dict:
     x_all = pd.concat([main[list(spec.features)].astype(float), strata], axis=1)
     out = {}
     bins = np.linspace(0.3, 0.7, 21)
+    grid = np.linspace(0.0, 1.0, 501)
     for arm in range(1, len(spec.actions)):
         rows = main["group"].isin([0, arm]).to_numpy()
         x, t = x_all[rows].reset_index(drop=True), (main.loc[rows, "group"] == arm).to_numpy(int)
@@ -49,8 +62,11 @@ def assignment_check(joined: pd.DataFrame, spec: RoundSpec, seed: int) -> dict:
                          "design_propensity": 0.5, "score_range": [float(score.min()), float(score.max())],
                          "histogram": {"edges": bins.tolist(),
                                        "control": np.histogram(clipped[t == 0], bins)[0].tolist(),
-                                       "treated": np.histogram(clipped[t == 1], bins)[0].tolist()}}
-    return {"arms": out, "flag_lower_above": 0.55, "method": "5-fold out-of-fold LightGBM on features and strata"}
+                                       "treated": np.histogram(clipped[t == 1], bins)[0].tolist()},
+                         "density": {"grid": grid.tolist(), "control": _density(score[t == 0], grid),
+                                     "treated": _density(score[t == 1], grid)}}
+    return {"arms": out, "flag_lower_above": 0.55, "method": "A five-fold out-of-fold LightGBM model uses user attributes and strata to predict "
+                  "whether a user received the coupon for each coupon-vs-no-coupon pair"}
 
 
 def leakage_check(joined: pd.DataFrame, spec: RoundSpec, cutoff: pd.Timestamp) -> dict:
@@ -63,7 +79,10 @@ def leakage_check(joined: pd.DataFrame, spec: RoundSpec, cutoff: pd.Timestamp) -
         single[name] = float(max(auc, 1 - auc))
     reserved = {"group", "action", "outcome", "long_outcome", "orders", "gross_value", "cost", "delivered",
                 "redeemed", "policy", "shown", "claimed", "actual_action"}
-    late = int((joined["available_at"] > cutoff).sum() + (joined["feature_at"] > joined["assigned_at"]).sum())
+    # Time order: feature_time <= available_time <= snapshot_time <= assigned_time (snapshot_time is the cutoff).
+    snapshot = joined["snapshot_time"] if "snapshot_time" in joined else pd.Series(cutoff, index=joined.index)
+    late = int((joined["available_time"] > cutoff).sum() + (joined["feature_time"] > joined["assigned_time"]).sum()
+               + (joined["available_time"] > snapshot).sum() + (snapshot > joined["assigned_time"]).sum())
     return {"post_assignment_in_contract": sorted(reserved.intersection(spec.features)),
             "rows_available_after_assignment": late, "single_feature_outcome_auc": single,
             "flag_auc_above": 0.90, "feature_version": spec.feature_version}
@@ -119,7 +138,7 @@ def audit(snapshot: pd.DataFrame, expected: pd.DataFrame, trial: Trial, shares: 
         ids = set(table[KEY])
         if table[KEY].duplicated().any() or ids - expected_ids or (name == "assignments" and ids != expected_ids):
             problems.append(f"{name}: duplicate, missing assignment, or unassigned users")
-    cols = [KEY, "stratum", "group", "action", "propensity", "assigned_at"]
+    cols = [KEY, "stratum", "group", "action", "propensity", "assigned_time"]
     if not assigned[cols].sort_values(KEY).reset_index(drop=True).equals(
         expected[cols].sort_values(KEY).reset_index(drop=True)
     ):
@@ -148,24 +167,28 @@ def audit(snapshot: pd.DataFrame, expected: pd.DataFrame, trial: Trial, shares: 
         if smd.abs().max() > spec.max_smd:
             problems.append(f"Balance threshold exceeded for groups {left} and {right}.")
 
-    primary_due = joined["assigned_at"] + pd.to_timedelta(spec.primary_hours + spec.label_lag_hours, unit="h")
-    long_due = joined["assigned_at"] + pd.to_timedelta(spec.long_hours + spec.label_lag_hours, unit="h")
-    pending_primary = joined["primary_available_at"].isna() | (read_at < primary_due) | (
-        joined["primary_available_at"] > read_at) | joined["outcome"].isna()
-    pending_long = joined["long_available_at"].isna() | (read_at < long_due) | (
-        joined["long_available_at"] > read_at) | joined["long_outcome"].isna()
+    lag = pd.to_timedelta(spec.label_lag_hours, unit="h")
+    window_end = joined["assigned_time"] + pd.to_timedelta(spec.primary_hours, unit="h")
+    if "outcome_window_end_time" in joined and (joined["outcome_window_end_time"].ne(window_end)).any():
+        problems.append("outcome_window_end_time differs from assigned_time + primary_hours.")
+    primary_due = window_end + lag
+    long_due = joined["assigned_time"] + pd.to_timedelta(spec.long_hours + spec.label_lag_hours, unit="h")
+    pending_primary = joined["primary_available_time"].isna() | (read_at < primary_due) | (
+        joined["primary_available_time"] > read_at) | joined["outcome"].isna()
+    pending_long = joined["long_available_time"].isna() | (read_at < long_due) | (
+        joined["long_available_time"] > read_at) | joined["long_outcome"].isna()
     active = joined["action"].ne(0)
     delivered = joined["delivered"].eq(True)
-    timing_error = delivered & (joined["delivered_at"].isna()
-                                | (joined["delivered_at"] < joined["assigned_at"])
-                                | (joined["delivered_at"] >= joined["assigned_at"] +
-                                   pd.to_timedelta(spec.primary_hours, unit="h")))
+    timing_error = delivered & (joined["delivered_time"].isna()
+                                | (joined["delivered_time"] < joined["assigned_time"])
+                                | (joined["delivered_time"] >= joined["assigned_time"] +
+                                   pd.to_timedelta(spec.treatment_hours, unit="h")))
     actual = joined["actual_action"]
     if ((delivered & ~active).any() or timing_error.any()
             or (delivered & actual.ne(joined["action"])).any()
             or (~delivered & actual.notna() & actual.ne(0)).any()):
         problems.append("Control contamination or delivery timing error.")
-    if ((joined["primary_available_at"] < primary_due) | (joined["long_available_at"] < long_due)).any():
+    if ((joined["primary_available_time"] < primary_due) | (joined["long_available_time"] < long_due)).any():
         problems.append("Outcome timestamp precedes the frozen maturity rule.")
     if not joined.loc[~pending_primary, "outcome"].isin([0, 1]).all():
         problems.append("Mature primary outcome must be binary.")

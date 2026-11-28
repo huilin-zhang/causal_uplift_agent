@@ -19,8 +19,8 @@ class Simulator:
 
     def snapshot(self, stage: str, n: int, seed: int, cutoff: pd.Timestamp,
                  previous: pd.DataFrame | None = None) -> pd.DataFrame:
-        """n users at a cutoff (stage: first, online, refresh or week): user_id, stratum, feature_at,
-        available_at, every feature and segment in the plan."""
+        """n users at a cutoff (stage: first, online, refresh or week): user_id, stratum, feature_time,
+        available_time, every feature and segment in the plan."""
         raise NotImplementedError("Write the user snapshot for {{experiment_id}}.")
 
     def limits(self, snapshot: pd.DataFrame) -> np.ndarray:

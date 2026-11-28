@@ -31,7 +31,10 @@ actions:
 
 # --- Outcomes ---
 primary: "TODO: the primary outcome within {primary_hours:days}"
+# primary_column: TODO the data source column that becomes `outcome` (binary, every assigned user)
 long_outcome: "TODO: the long-window outcome over {long_hours:days}"
+# long_column: TODO the data source column that becomes `long_outcome`
+# campaign_hours: how long the treatment is valid; defaults to primary_hours
 primary_hours: 168
 long_hours: 672
 label_lag_hours: 24
@@ -49,7 +52,7 @@ targets:
     rule: Increase.
     setting: primary
   business_goals:
-    - {name: Policy lift, rule: "Candidate minus incumbent, lower bound >= +{online.minimum_lift:pp}", setting: online.minimum_lift}
+    - {name: Policy lift, rule: "Candidate minus incumbent, lower bound > 0; the test is sized to detect +{online.minimum_lift:pp}", setting: online.minimum_lift}
     - {name: Net contribution, rule: "Candidate minus incumbent, lower bound >= -{online.profit_margin:$} per user", setting: online.profit_margin}
     - {name: Budget, rule: "At most {budget_per_user:$} per user and {coverage:%} of users", setting: budget_per_user}
   guardrails:

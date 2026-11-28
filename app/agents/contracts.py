@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from typing import Protocol
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import numpy as np
 import pandas as pd
@@ -60,7 +62,8 @@ class Targets(FrozenSpec):
 class OnlineSpec(FrozenSpec):
     assignment_field: str | None = None
     users: int = Field(ge=500)
-    minimum_lift: float = Field(ge=0)
+    minimum_lift: float = Field(ge=0)  # smallest primary lift worth detecting; the test is sized for it
+    power: float = Field(default=0.8, gt=0, lt=1)
     harm_margin: float = Field(gt=0)
     long_margin: float = Field(gt=0)
     profit_margin: float = Field(ge=0)
@@ -82,6 +85,34 @@ class SimulatedTrueEffect(FrozenSpec):
     delivery_probability: float = Field(default=0.985, ge=0, le=1)
 
 
+class SimulatedRetentionEffect(FrozenSpec):
+    """Post-campaign ordering in the simulator, and the planted coupon effect on it.
+
+    Without a coupon a customer completes exp(intercept + orders_90d_weight·log(1 + orders_90d)
+    + orders_28d_weight·log(1 + orders_28d) + member_weight·member) × Z orders in the 30 days after the
+    campaign, with Z ~ Gamma(heterogeneity_shape) of mean 1, and later_rate_ratio times that rate on days 31–90.
+    A delivered coupon multiplies the rate by 1 + scale × (carryover_lift + new_customer_habit_lift for new and
+    dormant customers, or − established_pull_forward for active customers), with scale coupon_5_multiplier, 1 or
+    coupon_25_multiplier. On days 31–90 only `persistence` of that change remains.
+    """
+
+    intercept: float = -1.2
+    orders_90d_weight: float = 0.5
+    orders_28d_weight: float = 0.53
+    member_weight: float = 0.2
+    heterogeneity_shape: float = Field(default=2.0, gt=0)
+    later_rate_ratio: float = Field(default=0.7, gt=0)
+    carryover_lift: float = 0.06
+    new_customer_habit_lift: float = 0.10
+    established_pull_forward: float = 0.08
+    coupon_5_multiplier: float = Field(default=0.4, ge=0)
+    coupon_25_multiplier: float = Field(default=1.5, ge=0)
+    persistence: float = Field(default=0.5, ge=0, le=1)
+    # Planned no-coupon 30-day reorder rate among campaign orderers, by lifecycle; a test checks the simulator.
+    no_coupon_reorder_rate_30d: dict[str, float] = Field(default_factory=dict)
+    sources: tuple[str, ...] = ()  # where the levels and directions come from, shown in the plan
+
+
 class RoundSpec(FrozenSpec):
     experiment_id: str = Field(pattern=r"^[a-z][a-z0-9_]+$")
     name: str
@@ -100,7 +131,19 @@ class RoundSpec(FrozenSpec):
     follow_up_plan: str = ""
     index_inputs: dict[str, str] = Field(default_factory=dict)
     simulated_true_effect: SimulatedTrueEffect | None = None
+    simulated_retention_effect: SimulatedRetentionEffect | None = None
     long_outcome: str
+    # The adapter column the pipeline reads as `outcome` (binary, every assigned user) and as `long_outcome`.
+    # None keeps the adapter's own default. The adapter rejects a column it cannot produce.
+    primary_column: str | None = None
+    long_column: str | None = None
+    # primary_hours and long_hours are the windows after assignment in which those outcomes mature.
+    # campaign_hours is how long the treatment is valid and delivered; it defaults to primary_hours.
+    campaign_hours: int | None = Field(default=None, gt=0)
+    # First local day of the first campaign, in the city's time zone. When set, a round with no explicit
+    # assignment time starts at local midnight of this day, and later cohorts start at local midnight too.
+    campaign_start_date: date | None = None
+    city_time_zone: str | None = None
     primary_hours: int = Field(gt=0)
     long_hours: int = Field(gt=0)
     label_lag_hours: int = Field(ge=0)
@@ -135,6 +178,15 @@ class RoundSpec(FrozenSpec):
             raise ValueError("Operating limits must be proportions.")
         if len(set(self.features)) != len(self.features) or self.long_hours < self.primary_hours:
             raise ValueError("Require unique features and a valid long window.")
+        if self.treatment_hours > self.primary_hours:
+            raise ValueError("The campaign window cannot be longer than the primary outcome window.")
+        if self.campaign_start_date is not None and self.city_time_zone is None:
+            raise ValueError("A campaign start date requires city_time_zone.")
+        if self.city_time_zone is not None:
+            try:
+                ZoneInfo(self.city_time_zone)
+            except (ZoneInfoNotFoundError, ValueError) as exc:
+                raise ValueError(f"Unknown city_time_zone: {self.city_time_zone}") from exc
         reserved = {"user_id", "group", "action", "outcome", "long_outcome", "orders",
                     "gross_value", "cost", "delivered", "redeemed", "policy"}
         if reserved.intersection(self.features):
@@ -144,6 +196,23 @@ class RoundSpec(FrozenSpec):
             if target.setting is not None and not self.has_setting(target.setting):
                 raise ValueError(f"Target {target.name!r} names an unknown setting: {target.setting}")
         return self
+
+    @property
+    def treatment_hours(self) -> int:
+        """Hours after assignment in which the treatment is delivered and valid."""
+        return self.campaign_hours or self.primary_hours
+
+    @property
+    def campaign_start_time(self) -> pd.Timestamp | None:
+        """The plan's first assignment time (UTC): local midnight of campaign_start_date."""
+        if self.campaign_start_date is None:
+            return None
+        return pd.Timestamp(self.campaign_start_date).tz_localize(self.city_time_zone).tz_convert("UTC")
+
+    @property
+    def campaign_end_date(self) -> date | None:
+        """Last local day of the first campaign."""
+        return campaign_end_date(self.campaign_start_date, self.treatment_hours)
 
     def has_setting(self, path: str) -> bool:
         """True when a dotted path such as online.operating_limits.checkout_error names a value here."""
@@ -160,9 +229,10 @@ class RoundSpec(FrozenSpec):
 
 @dataclass
 class Trial:
-    assignments: pd.DataFrame  # user_id, group, action, propensity, assigned_at
-    deliveries: pd.DataFrame  # user_id, delivered, delivered_at, cost
-    outcomes: pd.DataFrame  # user_id, outcome, orders, long_outcome, gross_value, maturity timestamps
+    assignments: pd.DataFrame  # user_id, group, action, propensity, assigned_time
+    deliveries: pd.DataFrame  # user_id, delivered, delivered_time, cost
+    outcomes: pd.DataFrame  # user_id, outcome, orders, long_outcome, gross_value, outcome_window_end_time, primary/long_available_time
+    tables: dict[str, pd.DataFrame] = field(default_factory=dict)  # optional extra tables, e.g. an order log
 
 
 class ExperimentAdapter(Protocol):
@@ -194,12 +264,22 @@ def _setting(plan: dict, path: str):
         if not isinstance(value, dict) or part not in value:
             raise ValueError(f"Text in the plan names an unknown setting: {{{path}}}")
         value = value[part]
-    if isinstance(value, bool) or not isinstance(value, int | float):
-        raise ValueError(f"Text in the plan may only name numeric settings: {{{path}}}")
+    if isinstance(value, bool) or not isinstance(value, int | float | date):
+        raise ValueError(f"Text in the plan may only name numeric or date settings: {{{path}}}")
     return value
 
 
-def _shown(value: float, style: str | None) -> str:
+def campaign_end_date(start: date | None, campaign_hours: int) -> date | None:
+    """Last local day of a campaign that opens at local midnight of `start` and lasts `campaign_hours`."""
+    if start is None:
+        return None
+    last_moment = datetime.combine(start, time()) + timedelta(hours=campaign_hours) - timedelta(seconds=1)
+    return last_moment.date()
+
+
+def _shown(value: float | date, style: str | None) -> str:
+    if isinstance(value, date):
+        return value.isoformat()
     if style == "%":
         return f"{value * 100:g}%"
     if style == "pp":
@@ -229,7 +309,12 @@ def load_spec(path: Path) -> RoundSpec:
 
     with path.open(encoding="utf-8") as handle:
         plan = yaml.safe_load(handle)
-    return RoundSpec.model_validate(fill_settings(plan, plan))
+    # Text may also name campaign_end_date, which follows from the start date and the campaign length.
+    lookup = dict(plan)
+    if isinstance(plan.get("campaign_start_date"), date):
+        hours = plan.get("campaign_hours") or plan["primary_hours"]
+        lookup["campaign_end_date"] = campaign_end_date(plan["campaign_start_date"], hours)
+    return RoundSpec.model_validate(fill_settings(plan, lookup))
 
 
 def round_dates(spec: RoundSpec, first_at: pd.Timestamp) -> tuple[pd.Timestamp, ...]:
@@ -239,6 +324,15 @@ def round_dates(spec: RoundSpec, first_at: pd.Timestamp) -> tuple[pd.Timestamp, 
     first_at = first_at.tz_convert("UTC")
     mature = pd.Timedelta(hours=spec.long_hours + spec.label_lag_hours)
     first_read = first_at + mature
-    online_at = first_read + pd.Timedelta(days=1)
+    online_at = _next_start(spec, first_read)
     final_read = online_at + mature
-    return first_at, first_read, online_at, final_read, final_read + pd.Timedelta(days=1)
+    return first_at, first_read, online_at, final_read, _next_start(spec, final_read)
+
+
+def _next_start(spec: RoundSpec, after: pd.Timestamp) -> pd.Timestamp:
+    """One day after `after`. With a city time zone, the local midnight that starts the next local day, so every
+    cohort's campaign covers whole local days like the plan's first campaign."""
+    if spec.city_time_zone is None:
+        return after + pd.Timedelta(days=1)
+    local = after.tz_convert(spec.city_time_zone)
+    return (local.normalize() + pd.DateOffset(days=1)).tz_convert("UTC")

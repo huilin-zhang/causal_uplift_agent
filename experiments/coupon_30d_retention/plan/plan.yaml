@@ -19,7 +19,8 @@ summary:
   question_details: |-
     **Coupon**
 
-    - The coupon campaign runs for seven days, from 2026-2-1 to 2026-2-7.
+    - The coupon campaign runs for seven days, from {campaign_start_date} to {campaign_end_date}
+      (city time, from midnight at the start of the first day to midnight at the end of the last).
     - Single-use discount = 5%, 15%, or 25% of the customer's average historical spend per order.
     - If the customer has no order history, use $25 as their average spend per order.
 
@@ -63,7 +64,7 @@ treatment:
     - **Coupon**
       - Each coupon provides a single-use discount in US dollars, calculated as the assigned percentage of the customer's average historical spend per order.
       - If the customer has no order history, use $25 as their average spend per order.
-      - The coupon is valid for {primary_hours:days}.
+      - The coupon is valid for {campaign_hours:days}.
   unit: user
   control: Customers in the no-coupon arm.
   held_out: "{first_holdout_share:%} of users set aside before assignment and reported separately."
@@ -93,43 +94,74 @@ metric_matrix: |-
   </table>
 
   Report each applicable metric separately for each experiment arm.
-primary: At least one qualifying completed restaurant order during the campaign window ({primary_hours:days})
-long_outcome: Qualifying completed restaurant orders per assigned user over {long_hours:days}
-primary_hours: 168
-long_hours: 672
+# The per-user primary outcome is the joint form of 30_day_reorder_rate: it is defined for every assigned user, so the
+# pipeline can estimate it by arm and model it. The 30-day reorder rate itself is reported among campaign orderers.
+primary: >-
+  A completed order during the campaign window ({campaign_hours:days}) and a second completed order within 30 days of
+  the first one (per assigned user)
+primary_column: order_and_reorder_30d
+long_outcome: At least one completed order on days 31–60 after the campaign ends (per assigned user)
+long_column: ordered_31_60d
+# Campaign calendar. The first assignment, the feature snapshot cutoff and the campaign start are the same moment:
+# local midnight that opens campaign_start_date. Features use only data from before that day. The online policy
+# test and the monitoring cohorts follow from this date (see ../data/data_generation.md, Dates in one round).
+campaign_start_date: 2026-02-01
+city_time_zone: America/New_York
+# Windows after assignment: the campaign; the campaign plus 30 days; the campaign plus 60 days.
+campaign_hours: 168
+primary_hours: 888
+long_hours: 1608
 label_lag_hours: 24
 
 # --- Metrics ---
-# The simulated order metrics use every assigned user as the denominator.
+# Report every metric per arm. Per-user metrics use every assigned user as the denominator; the reorder, churn and
+# 7-day retention rates use the customers who complete at least one campaign order. The campaign window is the
+# first campaign_hours after assignment. ../data/data_generation.md says which saved columns give each metric.
 metrics:
   30_day_reorder_rate: >-
     This is the 30-day retention rate. In each group, divide the number of customers who complete a second order within 30 days of their first
     completed order during the campaign window by the number who complete at least one order during that
     window. Use the same campaign window for all groups and count orders regardless of coupon use.
-  order_rate: users with at least one qualifying order in {primary_hours} h / assigned users
-  order_rate_uplift: order rate of a coupon arm - order rate of No coupon
-  orders_per_user: qualifying orders in {primary_hours} h / assigned users
+  30_day_churn_rate: >-
+    customers with a completed campaign order and no further completed order within 30 days of the first one /
+    customers with at least one completed campaign order
+  coupon_redemption_rate: users who use their assigned coupon on a completed campaign order / users assigned to that coupon arm
+  order_rate: users with at least one qualifying order in {campaign_hours} h / assigned users
+  retention_rate_7d: >-
+    customers with a second completed order within 7 days of their first campaign order / customers with at least
+    one completed campaign order
+  cancellation_rate: canceled orders placed during the campaign / orders placed during the campaign
+  refund_rate: completed campaign orders with a partial or full refund / completed campaign orders
+  manual_support_ticket_volume: support tickets opened during the campaign by assigned users and handled by a human agent
+  average_profit_per_user: >-
+    (platform revenue before discounts - platform-funded coupon cost - variable order cost) on campaign orders /
+    assigned users
+  post_campaign_order_rate_31_60d: users with a completed order on days 31–60 after the campaign ends / assigned users
+  post_campaign_order_rate_31_90d: users with a completed order on days 31–90 after the campaign ends / assigned users
+  order_and_reorder_rate_30d: >-
+    users with a completed campaign order and a second completed order within 30 days of it / assigned users (the
+    pipeline's primary outcome)
+  orders_per_user: qualifying orders in {campaign_hours} h / assigned users
   coupon_cost_per_user: redeemed coupon cost / assigned users
-  net_contribution_per_user: ($13.50 x qualifying orders - coupon cost) / assigned users
-  long_orders_per_user: qualifying orders in {long_hours:days} / assigned users
+  net_contribution_per_user: same as average_profit_per_user; the pipeline's profit (gross value - coupon cost)
 
 # --- Business targets ---
 # `setting` names the value in this file that the pipeline checks.
 targets:
   north_star:
-    name: Simulated order rate
+    name: 30-day reorder rate
     rule: >-
-      Increase the share who order within {primary_hours:days} in the simulation. The planned live retention metric
-      is the 30-day reorder rate among campaign-window orderers.
+      Increase the 30-day reorder rate. The pipeline estimates it per assigned user: the share who order during the
+      campaign and order again within 30 days. Report the rate among campaign orderers as well.
     setting: primary
   business_goals:
     - {name: Coupon arm lift, rule: "At least one arm's Bonferroni-corrected interval lies above 0", setting: planning_treatment_lift}
-    - {name: Policy lift, rule: "Candidate minus incumbent order rate, lower bound >= +{online.minimum_lift:pp}", setting: online.minimum_lift}
+    - {name: Policy lift, rule: "Candidate minus incumbent primary outcome per assigned user, lower bound > 0; the test is sized to detect +{online.minimum_lift:pp} with {online.power:%} power", setting: online.minimum_lift}
     - {name: Net contribution, rule: "Candidate minus incumbent, lower bound >= -{online.profit_margin:$} per user", setting: online.profit_margin}
     - {name: Budget, rule: "At most {budget_per_user:$} per user and {coverage:%} of users", setting: budget_per_user}
   guardrails:
-    - {name: Long-window orders, rule: "Lower bound >= -{online.long_margin} orders per user", setting: online.long_margin}
-    - {name: Order-rate harm, rule: "Interval entirely below -{online.harm_margin:pp} triggers a revert", setting: online.harm_margin}
+    - {name: Post-campaign order rate (days 31–60), rule: "Lower bound >= -{online.long_margin:pp}", setting: online.long_margin}
+    - {name: Primary-outcome harm, rule: "Interval entirely below -{online.harm_margin:pp} triggers a revert", setting: online.harm_margin}
     - {name: Delivery failure, rule: "At most {online.max_delivery_failure:%}", setting: online.max_delivery_failure}
     - {name: Checkout errors, rule: "At most {online.operating_limits.checkout_error:%}", setting: online.operating_limits.checkout_error}
     - {name: Cancel or refund, rule: "At most {online.operating_limits.cancel_or_refund:%}", setting: online.operating_limits.cancel_or_refund}
@@ -149,21 +181,22 @@ features:
   - coupon_order_share_28d
   - member
 cuped: orders_28d
-segments: [history_group, threshold_band, lifecycle, member]
+segments: [prior_order_count_90d, threshold_band, lifecycle, member]
 index_inputs:
-  Feature snapshot: "`snapshot_time`, `feature_at`, `available_at`"
+  Timing: "`snapshot_time`, `feature_time`, `available_time`, `assigned_time`, `delivered_time`, `outcome_window_end_time`, `primary_available_time`, `long_available_time` (UTC; in this order: feature_time ≤ available_time ≤ snapshot_time ≤ assigned_time ≤ delivered_time; outcome_window_end_time = assigned_time + primary_hours; primary_available_time = outcome_window_end_time + label_lag_hours)"
   Customer: "`user_id`, `account_days`, `member`, `signup_channel`, `delivery_zone`"
   Treatment assignment: "`treatment_coupon`, `action`, `actual_action`"
-  Campaign window: "`campaign_window`, `campaign_start_at`, `campaign_end_at`, `city_time_zone`"
+  Campaign window: "`campaign_window`, `campaign_start_time`, `campaign_end_time`, `city_time_zone`"
   Historical order activity: "`lifetime_orders`, `order_recency_days`, `orders_7d`, `orders_28d`, `orders_90d`, `usual_order_day_of_week`, `usual_order_time`"
   Historical spend and engagement: "`subtotal_mean_90d`, `subtotal_median_90d`, `threshold_usd`, `threshold_hit_share`, `active_days_7d`, `coupon_order_share_28d`"
-  Customer segments: "`history_group`, `threshold_band`, `lifecycle`, `member`"
-  Orders and retention: "`order_id`, `user_id`, `order_date`, `order_placed_at`, `order_completed_at`, `order_status`, `is_qualifying_order`"
-  Coupon eligibility and redemption: "`user_id`, `orders_90d`, `subtotal_mean_90d`, `coupon_id`, `coupon_amount_usd`, `coupon_redeemed_at`, `order_id`"
-  Cancellations and refunds: "`order_id`, `is_canceled`, `canceled_at`, `refund_status`, `refunded_at`, `prior_cancellation_count`, `prior_refund_count`"
-  Manual support: "`ticket_id`, `user_id`, `ticket_opened_at`, `handled_by_human`, `prior_support_ticket_count`"
+  Customer segments: "`prior_order_count_90d`, `threshold_band`, `lifecycle`, `member`"
+  Orders and retention: "`order_id`, `user_id`, `order_date`, `order_placed_time`, `order_completed_time`, `order_status`, `is_qualifying_order`"
+  Coupon eligibility and redemption: "`user_id`, `orders_90d`, `subtotal_mean_90d`, `coupon_id`, `coupon_amount_usd`, `coupon_redeemed_time`, `order_id`"
+  Cancellations and refunds: "`order_id`, `is_canceled`, `canceled_time`, `refund_status`, `refunded_time`, `prior_cancellation_count`, `prior_refund_count`"
+  Manual support: "`ticket_id`, `user_id`, `ticket_opened_time`, `handled_by_human`, `prior_support_ticket_count`"
   Profit: "`order_id`, `platform_revenue_before_discounts`, `platform_funded_coupon_cost`, `variable_order_cost`"
   Market and calendar context: "`delivery_zone`, `local_date`, `local_time`, `is_holiday`, `major_local_event`, `severe_weather`, `concurrent_promotion`, `restaurant_availability`, `delivery_capacity`"
+  Order details: "`order_id`, `restaurant_id`, `courier_id`, `fulfillment_type`, `item_count`, `restaurant_accepted_time`, `prep_started_time`, `food_ready_time`, `courier_pickup_time`, `payment_method`, `device_category`, `delivery_fee_usd`, `tip_usd`, and one row per item in `order_items`: `order_id`, `line_number`, `item_id`, `item_category`, `item_price_usd`"
 
 # --- Sizes and design ---
 simulated_true_effect:
@@ -175,6 +208,44 @@ simulated_true_effect:
   coupon_25_multiplier: 1.22
   coupon_25_high_threshold_penalty: 0.009
   delivery_probability: 0.985
+
+# Post-campaign ordering and the planted retention effect (see ../data/data_generation.md).
+# Levels are calibrated to no_coupon_reorder_rate_30d; a test checks the simulator against it.
+simulated_retention_effect:
+  intercept: -1.85
+  orders_90d_weight: 0.80
+  orders_28d_weight: 0.70
+  member_weight: 0.20
+  heterogeneity_shape: 2.0
+  later_rate_ratio: 0.70
+  carryover_lift: 0.06
+  new_customer_habit_lift: 0.10
+  established_pull_forward: 0.08
+  coupon_5_multiplier: 0.40
+  coupon_25_multiplier: 1.50
+  persistence: 0.50
+  no_coupon_reorder_rate_30d: {new: 0.25, dormant: 0.35, active: 0.70}
+  sources:
+    - >-
+      Order frequency: Grubhub customers place about 9–10 orders per active diner per year (248 million orders from
+      24.6 million diners in 2023, [Grubhub statistics](https://expandedramblings.com/index.php/grubhub-facts-statistics);
+      262 million orders from 31 million diners, [FTC complaint, 2024](https://www.ftc.gov/system/files/ftc_gov/pdf/2024-12-17-GrubhubComplaint.pdf)).
+      DoorDash had over 42 million monthly active users in December 2024
+      ([Q4 2024 results](https://www.businesswire.com/news/home/20250211272599/en)) and about 2.6 billion orders that
+      year, roughly 5 orders per monthly active user per month (our calculation).
+    - >-
+      First orders: about 70% of first-time food-app customers never place a second order (industry estimate,
+      [Deonde](https://deonde.co/blog/?p=10688)), so new customers have the lowest reorder rate.
+    - >-
+      Carryover: in 70 randomized experiments, discount offers raised spending in the week after they expired, and
+      90% of the gain did not come through redemption ([Sahni, Zou and Chintagunta 2017](https://pubsonline.informs.org/doi/abs/10.1287/mnsc.2016.2450)).
+      The simulator applies the effect to every delivered coupon, redeemed or not.
+    - >-
+      New versus established customers: deeper discounts raised later purchases by first-time customers and
+      lowered them for established customers ([Anderson and Simester 2004](https://ideas.repec.org/a/inm/ormksc/v23y2004i1p4-20.html)).
+    - >-
+      After the promotion: a field experiment with more than 100 million Alibaba customers found higher purchase
+      incidence in the month after a discount program ([Zhang et al. 2020](https://pubsonline.informs.org/doi/fpi/10.1287/mnsc.2019.3316)).
 
 first_users: 50000
 first_holdout_share: 0.05
@@ -197,8 +268,13 @@ max_psi: 0.20
 # --- Online policy test ---
 online:
   assignment_field: treatment_uplift
-  users: 50000
-  minimum_lift: 0.002
+  # Sized by power analysis (see coupon_30d_retention_top20_02 section 6.2): the primary analysis needs about
+  # 225,000-236,000 users to detect +0.3 pp with 80% power at a two-sided 5% level; 240,000 leaves a margin.
+  users: 240000
+  # Smallest all-user lift worth detecting: about half the optimizer's predicted lift, because offline
+  # estimates tend to overstate the online gain. It sets the sample size; advancing needs a lower bound > 0.
+  minimum_lift: 0.003
+  power: 0.80
   harm_margin: 0.005
   long_margin: 0.03
   profit_margin: 0.04

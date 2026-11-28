@@ -38,6 +38,12 @@ def plan_doc_path(spec: RoundSpec, root: Path | None = None) -> Path:
     return experiment_dir(spec.experiment_id, root) / PLAN_DIR / filename
 
 
+def plan_name(spec: RoundSpec) -> str:
+    """The plan's name, such as coupon_30d_retention_01: the plan document's filename, or the experiment ID."""
+    stem = Path(plan_doc_path(spec).name).stem
+    return stem if stem != Path(PLAN_DOC).stem else spec.experiment_id
+
+
 def registry(root: Path | None = None) -> dict[str, RoundSpec]:
     result = {}
     for path in sorted((root or experiments_root()).glob(f"*/{PLAN_DIR}/{PLAN}")):

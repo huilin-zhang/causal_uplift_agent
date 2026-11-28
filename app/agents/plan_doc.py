@@ -11,7 +11,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from app.agents.contracts import RoundSpec
+import pandas as pd
+
+from app.agents.contracts import RoundSpec, campaign_end_date, round_dates
 
 
 def _pct(value: float) -> str:
@@ -31,6 +33,87 @@ def _value(spec: RoundSpec, path: str | None) -> str:
     for part in path.split("."):
         value = value[part] if isinstance(value, dict) else getattr(value, part)
     return f"`{path}` = {value}"
+
+
+def _retention_section(spec: RoundSpec, number: str) -> list[str]:
+    """The planted post-campaign ordering and coupon retention effect, when the plan sets one."""
+    r = spec.simulated_retention_effect
+    if r is None:
+        return []
+
+    def arm(scale: float) -> tuple[str, str]:
+        cells = []
+        for change, text in ((r.carryover_lift + r.new_customer_habit_lift,
+                              f"{r.carryover_lift:g} + {r.new_customer_habit_lift:g}"),
+                             (r.carryover_lift - r.established_pull_forward,
+                              f"{r.carryover_lift:g} − {r.established_pull_forward:g}")):
+            formula = f"1 + {text}" if scale == 1 else f"1 + {scale:g} × ({text})"
+            cells.append(f"{max(1 + scale * change, 0):.3g} = {formula}")
+        return tuple(cells)
+
+    out = [
+        f"### {number} Simulated Retention Effect", "",
+        *_table(("Quantity", "Value"), [
+            ("Simulated outcome", "Completed orders after the campaign; the 30-day reorder rate and post-campaign "
+                                  "order rates are read from them"),
+            ("Post-campaign order rate without a coupon",
+             f"exp({r.intercept:g}".replace("-", "−") + f" + {r.orders_90d_weight:g} × log(1 + `orders_90d`) + {r.orders_28d_weight:g} × "
+             f"log(1 + `orders_28d`) + {r.member_weight:g} × `member`) × Z orders in the 30 days after the campaign"),
+            ("Customer heterogeneity Z", f"Gamma with mean 1 and shape {r.heterogeneity_shape:g}"),
+            ("Days 31–90 after the campaign", f"{r.later_rate_ratio:g} × the 30-day rate, keeping "
+                                             f"{_pct(r.persistence)} of the coupon's change"),
+            ("Retention effect", "The rate times the arm's factor below, for customers whose coupon was delivered "
+                                 "(redeemed or not)"),
+            ("True retention effect", "Delivery probability × (factor − 1) × the no-coupon rate"),
+        ]),
+        *_table(("Coupon arm", "New or dormant customer", "Active customer"), [
+            ("No coupon", "1", "1"),
+            ("5% coupon", *arm(r.coupon_5_multiplier)),
+            ("15% coupon", *arm(1)),
+            ("25% coupon", *arm(r.coupon_25_multiplier)),
+        ]),
+        *_table(("YAML parameter", "Value", "Meaning"), [
+            ("`carryover_lift`", f"{r.carryover_lift:g}", "Reminder effect of a delivered coupon after it expires"),
+            ("`new_customer_habit_lift`", f"{r.new_customer_habit_lift:g}",
+             "Extra lift for new and dormant customers, who form a habit from a discounted order"),
+            ("`established_pull_forward`", f"{r.established_pull_forward:g}",
+             "Loss for active customers, who move orders into the campaign and wait for the next deal"),
+            ("`persistence`", _pct(r.persistence), "Share of the change that remains on days 31–90"),
+        ]),
+    ]
+    if r.no_coupon_reorder_rate_30d:
+        out += _table(("Customer lifecycle", "Planned no-coupon 30-day reorder rate"),
+                      [(name, _pct(rate)) for name, rate in r.no_coupon_reorder_rate_30d.items()])
+    if r.sources:
+        out += ["**Basis for the levels**", "", *[f"- {source}" for source in r.sources], ""]
+    return out
+
+
+def _calendar(spec: RoundSpec) -> list[tuple[str, str]]:
+    """The campaign dates in the plan and the round dates that follow from them."""
+    zone = spec.city_time_zone
+
+    def local(moment: pd.Timestamp, clock: bool = True) -> str:
+        shown = moment.tz_convert(zone)
+        return f"{shown:%Y-%m-%d %H:%M}" if clock else f"{shown:%Y-%m-%d}"
+
+    first_at, first_read, online_at, final_read, next_at = round_dates(spec, spec.campaign_start_time)
+    online_end = campaign_end_date(online_at.tz_convert(zone).date(), spec.treatment_hours)
+    return [
+        ("Campaign dates (`campaign_start_date`)",
+         f"{spec.campaign_start_date} to {spec.campaign_end_date} ({spec.treatment_hours / 24:g} days)"),
+        ("City time zone (`city_time_zone`)", zone),
+        ("First assignment and feature snapshot cutoff",
+         f"{local(first_at)} city time ({first_at:%Y-%m-%d %H:%M} UTC). Features use only data from before "
+         f"{spec.campaign_start_date}."),
+        ("First read (primary and long-window labels mature)", local(first_read, clock=False)),
+        ("Online policy test assignment and snapshot cutoff",
+         f"{local(online_at)} city time; its campaign runs {local(online_at, clock=False)} to {online_end}"),
+        ("Online policy test final read", local(final_read, clock=False)),
+        ("Refreshed snapshot cutoff", f"{local(next_at)} city time"),
+        ("First monitoring cohort cutoff",
+         f"{local(next_at + pd.Timedelta(days=7))} city time, then every 7 days for {spec.monitoring_weeks} weeks"),
+    ]
 
 
 def plan_markdown(spec: RoundSpec) -> str:
@@ -101,11 +184,11 @@ def plan_markdown(spec: RoundSpec) -> str:
                 ("5% coupon", f"{effect.coupon_5_multiplier:g} × response"),
                 ("15% coupon", "response"),
                 ("25% coupon", f"{effect.coupon_25_multiplier:g} × response − "
-                 f"{effect.coupon_25_high_threshold_penalty:g} × high-threshold indicator"),
+                 f"{effect.coupon_25_high_threshold_penalty:g} × high-spend-level indicator"),
             ]),
             *_table(("Quantity", "Value"), [
                 ("Simulated outcome", "7-day completed-order probability"),
-                ("Response", "Base lift plus responsive lift, minus the applicable engagement and threshold penalties"),
+                ("Response", "Base lift plus responsive lift, minus the applicable engagement and spend-level penalties"),
                 ("True treatment effect", "Delivery probability × (clipped arm probability − clipped control probability)"),
                 ("True average treatment effect", "Mean of the customer-level true effects in the analysis cohort"),
             ]),
@@ -113,16 +196,25 @@ def plan_markdown(spec: RoundSpec) -> str:
                 ("`base_lift`", f"{effect.base_lift:g}", "Every customer"),
                 ("`responsive_lift`", f"{effect.responsive_lift:g}", "2–4 active days and prior coupon order share above 20%"),
                 ("`low_engagement_penalty`", f"{effect.low_engagement_penalty:g}", "At most one active day"),
-                ("`high_threshold_penalty`", f"{effect.high_threshold_penalty:g}", "Minimum order subtotal of at least $35"),
+                ("`high_threshold_penalty`", f"{effect.high_threshold_penalty:g}",
+                 "Spend level (`threshold_usd`, average spend per order rounded up to $5) of at least $35"),
                 ("`delivery_probability`", _pct(effect.delivery_probability), "An assigned coupon is delivered"),
             ]),
+            *_retention_section(spec, f"{user_section + 1}.2"),
         ]
+    calendar = _calendar(spec) if spec.campaign_start_date is not None else []
     settings_headings = [
         f"### {user_section + 1}.{number + 1} {title}" if effect is not None else f"## {user_section + number}. {title}"
         for number, title in enumerate(
-            ("Sizes and design", "Policy and budget", "Data checks", "Online policy test", "Monitoring"), start=1
+            ("Campaign calendar",) * bool(calendar)
+            + ("Sizes and design", "Policy and budget", "Data checks", "Online policy test", "Monitoring"),
+            start=2 if spec.simulated_retention_effect is not None else 1,
         )
     ]
+    if calendar:
+        calendar_section = [settings_headings.pop(0), "", *_table(("Setting", "Value"), calendar)]
+    else:
+        calendar_section = []
     out = [
         f"# {spec.name}: experiment plan", "",
         f"> Generated from `plan.yaml` by `python -m pipelines.run_pipeline render-plan {spec.experiment_id}`. "
@@ -147,6 +239,7 @@ def plan_markdown(spec: RoundSpec) -> str:
         f"## {user_section}. {'User Feature' if spec.index_inputs else 'User features'}", "",
         *user_features,
         *parameters,
+        *calendar_section,
         settings_headings[0], "",
         *_table(("Setting", "Value"), [
             ("Users in the first experiment", f"{spec.first_users:,}"),
@@ -174,7 +267,9 @@ def plan_markdown(spec: RoundSpec) -> str:
             ("Candidate / incumbent / holdout / exploration",
              f"{_pct(policy_share)} / {_pct(policy_share)} / {_pct(online.holdout_share)} / "
              f"{_pct(online.exploration_share)}"),
-            ("Minimum primary-outcome lift to advance", f"{online.minimum_lift * 100:g} pp"),
+            ("Minimum detectable primary lift (sets the sample size)", f"{online.minimum_lift * 100:g} pp"),
+            ("Planned power at a two-sided 5% level", _pct(online.power)),
+            ("Rule to advance", "Primary lower bound > 0, guardrails within their margins"),
             ("Primary-outcome harm margin", f"{online.harm_margin * 100:g} pp"),
             ("Long-window outcome margin", f"{online.long_margin:g} per user"),
             ("Net contribution margin", f"${online.profit_margin:,.2f} per user"),

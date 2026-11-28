@@ -48,7 +48,7 @@ def segment_uplift(main: pd.DataFrame, train: pd.DataFrame, heldout: pd.DataFram
     """Rule segments use every randomized user. k-means clusters are fit on train and read on held-out users."""
     arms = range(1, len(spec.actions))
     rules = {"Engagement (active days, last 7)": engagement(main), "Lifecycle": main["lifecycle"],
-             "Order history (90 days)": main["history_group"], "Member": main["member"].map({0: "No", 1: "Yes"})}
+             "Prior 90-day order count": main["prior_order_count_90d"], "Member": main["member"].map({0: "No", 1: "Yes"})}
     family = sum(series.nunique() for series in rules.values()) * len(arms)
     alpha = 0.05 / family
     rows = []

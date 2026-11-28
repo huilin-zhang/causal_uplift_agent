@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import json
 import logging
+import re
+import shutil
 import time
 from pathlib import Path
 
@@ -35,14 +37,18 @@ from app.agents.record import (
     build_directory,
     data_folder,
     digest,
+    journaled,
     provenance,
+    read_frame,
     read_json,
+    release_folder,
     save_frame,
     save_trial,
+    table_file,
     verify,
     write_json,
 )
-from app.agents.report import markdown, stage_reports
+from app.agents.report import RECORD_STEM, REPORT_FORMAT, build_record_stage, build_stages, markdown
 from app.agents.treatment_assignment import design_power, randomize, read_treatment
 from app.core.config import get_settings
 
@@ -123,7 +129,7 @@ def run_round(spec: RoundSpec, adapter: ExperimentAdapter, root: Path, release_i
             "Round %s release %s decision=%s; failed gates: %s", spec.experiment_id, release_id,
             record["decision"], ", ".join(failed) or "none")
         write_json(folder / "round.json", record)
-        _write_reports(folder, record)
+        _write_summary(folder, record)  # MLflow logs report.md with the model
         version = None
         if enable_mlflow and "evaluation" in record:
             try:
@@ -133,18 +139,10 @@ def run_round(spec: RoundSpec, adapter: ExperimentAdapter, root: Path, release_i
                 version = {"error": f"{type(exc).__name__}: {exc}"}
             record["mlflow"] = version
             write_json(folder / "round.json", record)
-            _write_reports(folder, record)
-        manifest = {"experiment_id": spec.experiment_id, "release_id": release_id, "round_id": record["round_id"],
-                    "parent_release": parent, "rollback_release": parent, "simulation": spec.simulation,
-                    "decision": record["decision"], "gates_passed": all(gates.values()), "mlflow": version,
-                    "plan_reference": "plan.yaml", "plan_version": spec.plan_version,
-                    "feature_version": spec.feature_version, "estimator": record.get("model_selection", {}).get("selected"),
-                    "policy_reference": "spec.json", "optimizer": "greedy value per reserved cost",
-                    "outcome_version": spec.plan_version,
-                    "training_snapshot": "train.csv.gz" if (data / "train.csv.gz").is_file() else None,
-                    "evaluation_snapshot": "test.csv.gz" if (data / "test.csv.gz").is_file() else None,
-                    "monitoring_reference": "round.json#monitoring" if "monitoring" in record else None,
-                    "artifacts": {p.name: digest(p) for p in sorted(folder.iterdir()) if p.is_file()},
+            _write_summary(folder, record)
+        fields = release_fields(spec, record, parent, all(gates.values()), version, data)
+        write_stage_reports(folder, data, record, spec.model_dump(mode="json"), fields)
+        manifest = {**fields, "artifacts": {p.name: digest(p) for p in sorted(folder.iterdir()) if p.is_file()},
                     "data": {p.name: digest(p) for p in sorted(data.iterdir()) if p.is_file()}}
         write_json(folder / "manifest.json", manifest)
     verify(destination)
@@ -154,11 +152,92 @@ def run_round(spec: RoundSpec, adapter: ExperimentAdapter, root: Path, release_i
     return destination
 
 
-def _write_reports(folder: Path, record: dict) -> None:
-    """The round report and one report per pipeline step, all in the results folder."""
-    (folder / "report.md").write_text(markdown(record), encoding="utf-8")
-    for name, text in stage_reports(record).items():
-        (folder / name).write_text(text, encoding="utf-8")
+def _write_summary(folder: Path, record: dict) -> None:
+    """The round summary, report.md. Bytes, not text, so the hash does not depend on the OS line ending."""
+    (folder / "report.md").write_bytes(markdown(record).encode("utf-8"))
+
+
+def release_fields(spec: RoundSpec, record: dict, parent: str | None, gates_passed: bool, mlflow, data: Path) -> dict:
+    """Every manifest field except the file hashes. The Record report shows them before the manifest exists."""
+    return {"experiment_id": spec.experiment_id, "release_id": record["release_id"], "round_id": record["round_id"],
+            "parent_release": parent, "rollback_release": parent, "simulation": spec.simulation,
+            "decision": record["decision"], "gates_passed": gates_passed, "mlflow": mlflow,
+            "plan_reference": "plan.yaml", "plan_version": spec.plan_version,
+            "feature_version": spec.feature_version, "estimator": record.get("model_selection", {}).get("selected"),
+            "policy_reference": "spec.json", "optimizer": "greedy value per reserved cost",
+            "outcome_version": spec.plan_version,
+            "training_snapshot": table_file("train") if (data / table_file("train")).is_file() else None,
+            "evaluation_snapshot": table_file("test") if (data / table_file("test")).is_file() else None,
+            "monitoring_reference": "round.json#monitoring" if "monitoring" in record else None,
+            "report_format": REPORT_FORMAT}
+
+
+def stored_files(folder: Path, data: Path, skip: tuple[str, ...]) -> list[dict]:
+    """(file, kind, size, sha) of every result and data file, for the Record report's file list."""
+    rows = []
+    for kind, base in (("Result", folder), ("Data", data)):
+        for path in sorted(base.iterdir()):
+            if path.is_file() and not (kind == "Result" and (path.name in skip or path.name.startswith(skip))):
+                rows.append({"file": path.name, "kind": kind, "size": path.stat().st_size, "sha": digest(path)})
+    return rows
+
+
+def write_stage_reports(folder: Path, data: Path, record: dict, spec: dict, fields: dict) -> None:
+    """Write the stage reports (Markdown, figures, long tables). Record (step 9) comes last because it lists
+    the hashes of every other file; it cannot list itself or manifest.json, which is written after it."""
+    data_files = sorted(p.name for p in data.iterdir() if p.is_file())
+    for name, content in build_stages(record, spec, fields, data_files).items():
+        (folder / name).write_bytes(content)
+    stored = stored_files(folder, data, (f"{RECORD_STEM}.", "manifest.json"))
+    for name, content in build_record_stage(record, spec, fields, stored, data_files).items():
+        (folder / name).write_bytes(content)
+
+
+STAGE_FILE = re.compile(r"^\d\d_[a-z_]+\.")  # a stage report or one of its figures and tables
+
+
+def rebuild_reports(root: Path, experiment: str, release: str) -> Path:
+    """Rewrite the stage reports of a recorded release from its round.json, then its manifest.
+
+    Only the stage report files and manifest.json change; round.json, report.md, the model, spec, plan,
+    runtime and every data file keep their bytes. The new folder is built beside the release and swapped in
+    by rename; the previous folder is kept as results/.old-<release> until it is no longer needed.
+    """
+    folder = release_folder(root, experiment, release)
+    manifest = verify(folder)
+    if active_release(root, experiment) == release or journaled(root, experiment, release):
+        raise ValueError(f"Release {release} has been promoted or rolled back to; its evidence stays frozen.")
+    data = data_folder(folder)
+    record, spec = read_json(folder / "round.json"), read_json(folder / "spec.json")
+    fields = {key: value for key, value in manifest.items() if key not in ("artifacts", "data")}
+    fields["report_format"] = REPORT_FORMAT
+    build, old = folder.parent / f".rebuild-{release}", folder.parent / f".old-{release}"
+    if build.exists() or old.exists():
+        raise FileExistsError(f"{build.name} or {old.name} exists from an earlier rebuild; check and remove it first.")
+    build.mkdir()
+    try:
+        for path in sorted(folder.iterdir()):
+            if path.is_file() and path.name != "manifest.json" and not STAGE_FILE.match(path.name):
+                shutil.copy2(path, build / path.name)
+        write_stage_reports(build, data, record, spec, fields)
+        rebuilt = {**fields, "artifacts": {p.name: digest(p) for p in sorted(build.iterdir()) if p.is_file()},
+                   "data": manifest["data"]}
+        kept = {name for name in manifest["artifacts"] if not STAGE_FILE.match(name)}
+        if any(rebuilt["artifacts"].get(name) != manifest["artifacts"][name] for name in kept):
+            raise ValueError("A file other than a stage report changed during the rebuild.")
+        write_json(build / "manifest.json", rebuilt)
+    except BaseException:
+        shutil.rmtree(build)
+        raise
+    folder.rename(old)
+    build.rename(folder)
+    try:
+        verify(folder)
+    except ValueError:
+        folder.rename(build)
+        old.rename(folder)
+        raise
+    return folder
 
 
 def _timer(record: dict, name: str, started: float) -> float:
@@ -262,7 +341,7 @@ def _execute(spec: RoundSpec, adapter: ExperimentAdapter, folder: Path, data: Pa
     # 2 · Treatment: run the experiment (describe the eligible users, randomize, deliver) and collect results.
     snapshot = {**contracts["first"],
                 **treatment_snapshot.describe_snapshot(initial, spec, first_at, prepared.screening),
-                "file": "first_snapshot.csv.gz"}
+                "file": table_file("first_snapshot")}
     stages["Treatment"] = {"status": "recorded", "snapshot": snapshot}
     if not np.isfinite(adapter.limits(initial)).all():
         raise RoundBlocked("The common-action experiment requires support for every action in its eligible population.")
@@ -275,8 +354,9 @@ def _execute(spec: RoundSpec, adapter: ExperimentAdapter, folder: Path, data: Pa
     trial = adapter.observe(initial, assigned.copy(), spec.seed + 3)
     save_trial(data, "first", trial)
     stages["Treatment"].update({"definition": spec.treatment.definition, "unit": spec.treatment.unit,
-                           "assigned_at": first_at.isoformat(), "first_read": first_read.isoformat(),
-                           "shares_eligible": shares, "primary_window_h": spec.primary_hours,
+                           "assigned_time": first_at.isoformat(), "first_read": first_read.isoformat(),
+                           "shares_eligible": shares, "campaign_window_h": spec.treatment_hours,
+                           "primary_window_h": spec.primary_hours,
                            "long_window_h": spec.long_hours, "label_lag_h": spec.label_lag_hours,
                            "main_action_probabilities": {i: item.probability for i, item in enumerate(spec.actions)},
                            "design_power": design_power(int(min(shares[i] for i in range(len(spec.actions))) * len(initial)),
@@ -315,6 +395,15 @@ def _execute(spec: RoundSpec, adapter: ExperimentAdapter, folder: Path, data: Pa
     record["model_selection"] = select_model(models, validation, extra_validation)
     joblib.dump(models, folder / "model.joblib", compress=3)
     truth = adapter.truth(test) if spec.simulation else None
+    if truth is not None:
+        # The simulator's true expected outcome per test user and action, used for PEHE and calibration, and,
+        # when the simulator plants a retention effect, the expected orders in the 30 days after the campaign.
+        later = adapter.retention_truth(test) if hasattr(adapter, "retention_truth") else None
+        save_frame(data, "test_truth", pd.DataFrame(
+            {"user_id": test["user_id"].to_numpy(),
+             **{f"true_{action.name}": truth[:, i] for i, action in enumerate(spec.actions)},
+             **({f"true_later_orders_{action.name}": later[:, i] for i, action in enumerate(spec.actions)}
+                if later is not None else {})}))
     stages["Estimate"] = {
         "status": "pass", "splits": {"train": len(train), "validation": len(validation), "test": len(test)},
         "feature_order": list(spec.features),
@@ -359,10 +448,10 @@ def _execute(spec: RoundSpec, adapter: ExperimentAdapter, folder: Path, data: Pa
     record.update(online=online_report, decision=online_report["decision"])
     stages["Online test"] = {"status": online_report["decision"], "population": len(online),
                                     "shadow_scoring_parity": True,
-                                    "assigned_at": online_at.isoformat(), "final_read": final_read.isoformat()}
+                                    "assigned_time": online_at.isoformat(), "final_read": final_read.isoformat()}
     clock = _timer(record, "Online test", clock)
 
-    exposure = online.merge(online_trial.deliveries[["user_id", "delivered", "delivered_at"]], on="user_id")
+    exposure = online.merge(online_trial.deliveries[["user_id", "delivered", "delivered_time"]], on="user_id")
     # 9 · Record: the ETL step refreshes the snapshot with exposure history; run_round adds the manifest.
     refreshed = etl.extract(adapter, "refresh", len(online), spec.seed + 115, next_at, exposure).sort_values("user_id")
     refresh = etl.check(refreshed, spec, next_at)
@@ -373,7 +462,7 @@ def _execute(spec: RoundSpec, adapter: ExperimentAdapter, folder: Path, data: Pa
     _, refresh_shift = support(train, refreshed, spec.features)
     refresh.update(
         retained=retained, entering=len(refreshed) - retained, leaving=len(online) - retained,
-        previous_read=final_read.isoformat(), cutoff=next_at.isoformat(), file="refreshed_snapshot.csv.gz",
+        previous_read=final_read.isoformat(), cutoff=next_at.isoformat(), file=table_file("refreshed_snapshot"),
         treatment_history={"any_prior_delivery": float(refreshed["prior_delivery_count"].gt(0).mean()),
                            "delivered_last_7_days": float(recent.mean()),
                            "prior_delivery_counts": {str(k): int(v) for k, v in
@@ -384,7 +473,7 @@ def _execute(spec: RoundSpec, adapter: ExperimentAdapter, folder: Path, data: Pa
     clock = _timer(record, "Record", clock)
     record["monitoring"] = monitor(train, refreshed, online_report, models, spec)
     record["monitoring"]["weekly"] = weekly_monitoring(train, models, adapter, spec, next_at + pd.Timedelta(days=7),
-                                                       online_report["decision"] == "advance")
+                                                       online_report["decision"] == "advance", data)
     stages["Monitor"] = {"status": record["monitoring"]["status"]}
     _timer(record, "Monitor", clock)
     record["promotion_gates"] = promotion_gates(record, spec)
@@ -397,15 +486,15 @@ def load_model(path: Path):
 def score_release(folder: Path, rows: list[dict], cutoff: pd.Timestamp) -> dict:
     if cutoff.tzinfo is None:
         raise ValueError("Scoring cutoff requires a timezone.")
-    manifest = verify(folder, ("model.joblib", "spec.json", "train.csv.gz"))
+    manifest = verify(folder, ("model.joblib", "spec.json", table_file("train")))
     spec = RoundSpec.model_validate(read_json(folder / "spec.json"))
     frame = pd.DataFrame(rows)
-    for name in ("feature_at", "available_at"):
+    for name in ("feature_time", "available_time"):
         if name in frame:
             frame[name] = pd.to_datetime(frame[name], utc=True, errors="coerce")
     etl.check(frame, spec, cutoff)
     frame = frame.sort_values("user_id").reset_index(drop=True)
-    reference = pd.read_csv(data_folder(folder) / "train.csv.gz", usecols=list(spec.features))
+    reference = read_frame(data_folder(folder) / table_file("train"), columns=list(spec.features))
     outside, drift = support(reference, frame, spec.features)
     model = load_model(folder / "model.joblib")
     action, plan = policy_arrays(model, frame, adapter_for(spec).limits(frame), spec, outside)

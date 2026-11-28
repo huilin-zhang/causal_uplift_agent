@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 from functools import lru_cache
 from pathlib import Path
 
-from app.agents.catalog import experiments_root, plan_doc_path, plan_path, registry
+from app.agents.catalog import experiments_root, plan_doc_path, plan_name, plan_path, registry
 from app.agents.record import data_folder, list_releases, read_json, verify
 from app.data.store import Store
 
@@ -81,6 +81,11 @@ def _plan_shown(spec) -> Path:
     return doc if doc.is_file() else plan_path(spec)
 
 
+def release_run_id(spec, release: str) -> str:
+    """The run's ID in the app: plan name, then run name, such as coupon_30d_retention_01-run001."""
+    return f"{plan_name(spec)}-{release}"
+
+
 def library_runs(store: Store, experiments: Path) -> list[Run]:
     runs = []
     if "ui_run_plans" in store.tables():
@@ -108,7 +113,7 @@ def library_runs(store: Store, experiments: Path) -> list[Run]:
                 continue
             states = tuple(record["stages"].get(stage, {}).get("status", "idle") for stage in RECORD_STAGES)
             runs.append(Run(
-                f"{key}--{folder.name}",
+                release_run_id(spec, folder.name),
                 spec.name, f"{folder.name} · {spec.primary}", record["decision"].capitalize(), states,
                 date=record["read_at"][:10], code=key, plan_version=spec.plan_version,
                 arms=" · ".join(record["actions"]), metadata=metadata,

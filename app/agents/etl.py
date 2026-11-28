@@ -20,7 +20,7 @@ import numpy as np
 import pandas as pd
 
 from app.agents.contracts import KEY, ExperimentAdapter, RoundBlocked, RoundSpec, round_dates
-from app.agents.record import DATA, checked, read_json, write_json
+from app.agents.record import DATA, checked, read_frame, read_json, save_frame, table_file, write_json
 
 
 @dataclass
@@ -34,13 +34,13 @@ class Prepared:
 
 
 def snapshot_report(frame: pd.DataFrame, spec: RoundSpec, cutoff: pd.Timestamp) -> dict:
-    columns = {KEY, "stratum", "feature_at", "available_at", spec.cuped, *spec.features, *spec.segments}
+    columns = {KEY, "stratum", "feature_time", "available_time", spec.cuped, *spec.features, *spec.segments}
     missing = sorted(columns.difference(frame))
     if missing:
         return {"status": "investigate", "missing_columns": missing}
-    late = (frame["feature_at"].isna() | frame["available_at"].isna()
-            | frame["feature_at"].gt(cutoff) | frame["available_at"].gt(cutoff)
-            | frame["available_at"].lt(frame["feature_at"]))
+    late = (frame["feature_time"].isna() | frame["available_time"].isna()
+            | frame["feature_time"].gt(cutoff) | frame["available_time"].gt(cutoff)
+            | frame["available_time"].lt(frame["feature_time"]))
     bad = ~np.isfinite(frame[list(dict.fromkeys((*spec.features, spec.cuped)))].to_numpy(dtype=float)).all(axis=1)
     duplicate = int(frame[KEY].duplicated().sum())
     null_keys = int(frame[[KEY, "stratum"]].isna().any(axis=1).sum())
@@ -72,11 +72,14 @@ def prepare(spec: RoundSpec, adapter: ExperimentAdapter, first_at: pd.Timestamp)
     # The policy-test cohort is an independent draw, so building it before the first read changes no values.
     online = extract(adapter, "online", spec.online.users, spec.seed + 105, online_at).sort_values(KEY)
     screening = adapter.screening(spec.first_users, spec.seed + 1) if hasattr(adapter, "screening") else None
+    snapshots = {"first": {"rows": len(first), "cutoff": first_at.isoformat(), "file": "first_snapshot.parquet"},
+                 "online": {"rows": len(online), "cutoff": online_at.isoformat(), "file": "online_snapshot.parquet"}}
+    if spec.city_time_zone:
+        for item in snapshots.values():
+            item["cutoff_local"] = pd.Timestamp(item["cutoff"]).tz_convert(spec.city_time_zone).isoformat()
+            item["time_zone"] = spec.city_time_zone
     report = {"source": "simulated" if spec.simulation else "observed",
-              "generator": f"{type(adapter).__module__}:{type(adapter).__name__}",
-              "snapshots": {"first": {"rows": len(first), "cutoff": first_at.isoformat(), "file": "first_snapshot.csv.gz"},
-                            "online": {"rows": len(online), "cutoff": online_at.isoformat(),
-                                       "file": "online_snapshot.csv.gz"}}}
+              "generator": f"{type(adapter).__module__}:{type(adapter).__name__}", "snapshots": snapshots}
     return Prepared(first, online, screening, report)
 
 
@@ -88,9 +91,9 @@ def staging_folder(root: Path, experiment: str, release: str) -> Path:
 
 def save(prepared: Prepared, folder: Path) -> Path:
     folder.mkdir(parents=True, exist_ok=True)
-    # Pickle keeps exact dtypes and timestamps; only this pipeline writes and reads these files.
-    prepared.first.to_pickle(folder / "first.pkl")
-    prepared.online.to_pickle(folder / "online.pkl")
+    # Parquet keeps exact dtypes and timestamps, like the release data files.
+    save_frame(folder, "first", prepared.first)
+    save_frame(folder, "online", prepared.online)
     write_json(folder / "etl.json", {"screening": prepared.screening, "report": prepared.report})
     return folder
 
@@ -98,5 +101,5 @@ def save(prepared: Prepared, folder: Path) -> Path:
 def load(folder: Path) -> Prepared:
     meta = read_json(folder / "etl.json")
     report = {**meta["report"], "staged": folder.as_posix()}
-    return Prepared(pd.read_pickle(folder / "first.pkl"), pd.read_pickle(folder / "online.pkl"),
+    return Prepared(read_frame(folder / table_file("first")), read_frame(folder / table_file("online")),
                     meta["screening"], report)

@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import pandas as pd
 import pytest
 
 from app.agents.catalog import create_experiment, plan_path, registry
-from app.agents.contracts import load_spec
+from app.agents.contracts import load_spec, round_dates
 from app.agents.plan_doc import write_plan_doc
-from app.agents.record import build_directory, data_folder, list_releases, release_folder, write_json
+from app.agents.record import build_directory, data_folder, list_releases, next_release, release_folder, write_json
 from app.core.config import ROOT
 from app.llm.rag import documents
 from app.services.knowledge import KnowledgeBase
@@ -58,18 +59,29 @@ def test_plan_text_takes_its_numbers_from_the_settings(tmp_path):
     folder = copy_experiment(tmp_path)
     spec = load_spec(folder / "plan" / "plan.yaml")
     assert "valid for 7 days" in spec.treatment.definition
-    assert spec.long_outcome.endswith("over 28 days")
-    assert any(t.rule.endswith(">= +0.2 pp") for t in spec.targets.business_goals)
+    assert spec.primary.startswith("A completed order during the campaign window (7 days)")
+    assert any("detect +0.3 pp with 80% power" in t.rule for t in spec.targets.business_goals)
     text = (folder / "plan" / "plan.yaml").read_text(encoding="utf-8")
-    (folder / "plan" / "plan.yaml").write_text(text.replace("minimum_lift: 0.002", "minimum_lift: 0.003"),
+    (folder / "plan" / "plan.yaml").write_text(text.replace("minimum_lift: 0.003", "minimum_lift: 0.004"),
                                                encoding="utf-8")
     changed = load_spec(folder / "plan" / "plan.yaml")
-    assert any(t.rule.endswith(">= +0.3 pp") for t in changed.targets.business_goals)
+    assert any("detect +0.4 pp with 80% power" in t.rule for t in changed.targets.business_goals)
     assert write_plan_doc(changed, tmp_path, check=True)  # plan.md would change too
-    (folder / "plan" / "plan.yaml").write_text(text.replace("{primary_hours}", "{no_such_hours}", 1),
+    (folder / "plan" / "plan.yaml").write_text(text.replace("{campaign_hours}", "{no_such_hours}", 1),
                                                encoding="utf-8")
     with pytest.raises(ValueError, match="unknown setting"):
         load_spec(folder / "plan" / "plan.yaml")
+
+
+def test_round_dates_follow_the_plan_campaign_calendar(tmp_path):
+    """The round starts when the plan's campaign opens, not when someone clicks Run, and later cohorts open at
+    local midnight too."""
+    spec = load_spec(copy_experiment(tmp_path) / "plan" / "plan.yaml")
+    assert "from 2026-02-01 to 2026-02-07" in spec.summary.question_details
+    first_at, _, online_at, _, next_at = round_dates(spec, spec.campaign_start_time)
+    assert first_at == pd.Timestamp("2026-02-01T05:00:00Z")  # midnight in America/New_York
+    assert online_at.tz_convert(spec.city_time_zone) == pd.Timestamp("2026-04-11", tz=spec.city_time_zone)
+    assert next_at.tz_convert(spec.city_time_zone).normalize() == next_at.tz_convert(spec.city_time_zone)
 
 
 def test_new_experiment_has_the_same_layout_as_the_coupon_experiment(tmp_path):
@@ -118,10 +130,18 @@ def test_failed_publish_leaves_no_data_without_results(tmp_path, monkeypatch):
     monkeypatch.setattr(Path, "rename", fail_results)
     with pytest.raises(OSError, match="locked"):
         with build_directory(tmp_path, EXPERIMENT, "r-001") as (results, data, _):
-            (data / "first_snapshot.csv.gz").write_bytes(b"rows")
+            (data / "first_snapshot.parquet").write_bytes(b"rows")
             write_json(results / "manifest.json", {})
     assert not data_folder(release_folder(tmp_path, EXPERIMENT, "r-001")).exists()
     assert not release_folder(tmp_path, EXPERIMENT, "r-001").exists()
+
+
+def test_next_release_counts_results_and_data_folders(tmp_path):
+    assert next_release(tmp_path, EXPERIMENT) == "run001"
+    (tmp_path / EXPERIMENT / "results" / "run001").mkdir(parents=True)
+    (tmp_path / EXPERIMENT / "results" / "ui-20261127-042032-fe221dcd").mkdir()
+    (tmp_path / EXPERIMENT / "data" / "run004").mkdir(parents=True)  # data left by an interrupted run
+    assert next_release(tmp_path, EXPERIMENT) == "run005"
 
 
 def test_release_list_ignores_orphan_data_and_staging(tmp_path):

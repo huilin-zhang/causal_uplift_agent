@@ -14,7 +14,7 @@
 │   ├── __init__.py
 │   ├── simulator.py         the data source named by `adapter` in plan.yaml
 │   ├── data_generation.md   how the data is generated
-│   └── <release>/           data of each run (written by the pipeline)
+│   └── <release>/           data of each run as Parquet files, including all simulated data (written by the pipeline)
 └── results/
     └── <release>/           reports of each run (written by the pipeline)
 ```

@@ -6,7 +6,7 @@ import pandas as pd
 
 from app.agents.contracts import RoundSpec
 
-CATEGORIES = ("lifecycle", "history_group", "threshold_band", "member")
+CATEGORIES = ("lifecycle", "prior_order_count_90d", "threshold_band", "member")
 
 def iso(value) -> str | None:
     return None if pd.isna(value) else pd.Timestamp(value).isoformat()
@@ -24,16 +24,16 @@ def describe_snapshot(frame: pd.DataFrame, spec: RoundSpec, cutoff: pd.Timestamp
     categorical = {name: {str(k): int(v) for k, v in frame[name].value_counts().sort_index().items()}
                    for name in CATEGORIES if name in frame}
     sample = frame.sort_values("user_id").head(12)
-    columns = ["user_id", "lifecycle", "threshold_usd", *features, "feature_at", "available_at"]
+    columns = ["user_id", "lifecycle", "threshold_usd", *features, "feature_time", "available_time"]
     rows = []
     for record in sample[columns].to_dict("records"):
-        rows.append({key: iso(value) if key in ("feature_at", "available_at") else
+        rows.append({key: iso(value) if key in ("feature_time", "available_time") else
                      (value.item() if hasattr(value, "item") else value) for key, value in record.items()})
-    lag = (cutoff - frame["available_at"]).dt.total_seconds() / 3600
+    lag = (cutoff - frame["available_time"]).dt.total_seconds() / 3600
     flow = {"screened": int(len(frame) + sum((screening or {}).values())), "excluded": screening or {},
             "eligible": int(len(frame))}
     return {"summary": summary, "categorical": categorical, "sample_rows": rows, "cohort_flow": flow,
-            "feature_at": {"min": iso(frame["feature_at"].min()), "max": iso(frame["feature_at"].max())},
-            "available_at": {"min": iso(frame["available_at"].min()), "max": iso(frame["available_at"].max())},
+            "feature_time": {"min": iso(frame["feature_time"].min()), "max": iso(frame["feature_time"].max())},
+            "available_time": {"min": iso(frame["available_time"].min()), "max": iso(frame["available_time"].max())},
             "hours_before_cutoff": {"min": float(lag.min()), "max": float(lag.max())},
             "unique_keys": int(frame["user_id"].nunique())}

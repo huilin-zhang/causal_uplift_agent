@@ -3,6 +3,8 @@ intention-to-treat read."""
 
 from __future__ import annotations
 
+import hashlib
+
 import numpy as np
 import pandas as pd
 from scipy.stats import chi2, norm
@@ -12,14 +14,34 @@ from statsmodels.stats.proportion import proportion_effectsize
 from app.agents.contracts import KEY, RoundSpec
 
 
+def stable_uniform(ids: pd.Series | np.ndarray, salt: int | str) -> np.ndarray:
+    """Map each user ID to a uniform number in [0, 1) using SHA-256 of "salt:id".
+
+    The number depends only on the salt and the ID. It does not depend on row order, batch size, who else is
+    in the batch, the Python version, or the process (Python's built-in hash() is randomized per process, so it
+    is not used). The same user with the same salt always gets the same number.
+    """
+    return np.fromiter(
+        (int.from_bytes(hashlib.sha256(f"{salt}:{uid}".encode()).digest()[:8], "big") / 2.0 ** 64 for uid in ids),
+        dtype=float, count=len(ids))
+
+
 def randomize(snapshot: pd.DataFrame, shares: dict[int, float], seed: int, cutoff: pd.Timestamp) -> pd.DataFrame:
-    """Independent draws with prespecified probabilities within every stratum."""
-    # Sort by stable IDs so a source file reorder does not change assignments.
+    """Deterministic hash bucketing: a user's arm is a pure function of (salt, user ID, shares).
+
+    `seed` is the experiment salt. Keep it fixed for the whole experiment so a user who appears in several
+    batches (e.g. weekly snapshots) stays in the same arm. Use a different salt for a different experiment.
+    Each user is hashed independently, so allocation is Bernoulli-like: realized arm counts vary around the
+    planned shares and the SRM check in `allocation` tests that.
+    """
     rows = snapshot[[KEY, "stratum"]].sort_values(KEY).reset_index(drop=True)
-    rng = np.random.default_rng(seed)
-    rows["group"] = rng.choice(list(shares), len(rows), p=list(shares.values()))
+    arms = list(shares)
+    edges = np.cumsum(list(shares.values()))
+    edges[-1] = np.inf  # float rounding must not leave a user outside the last bucket
+    bucket = np.searchsorted(edges, stable_uniform(rows[KEY], seed), side="right")
+    rows["group"] = np.array(arms)[bucket]
     rows["propensity"] = rows["group"].map(shares)
-    rows["assigned_at"] = cutoff
+    rows["assigned_time"] = cutoff
     return rows
 
 
