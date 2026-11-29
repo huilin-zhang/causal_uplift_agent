@@ -9,6 +9,10 @@ conventions so the web app can draw it with tabs, metric tiles, review boxes and
     ### <title>                                  a section inside a tab
     #### Default option: <x> / #### Option: <x>  one choice of an interactive control (an option group);
     <!-- end options -->                         ends the group
+    #### Show: <label>                            blocks the web app hides until the reader turns on the
+                                                 <label> toggle (such as a chart's table values); ends with
+                                                 <!-- end options -->
+    #### Expand: <label>                          an expandable section; ends with <!-- end options -->
     > [!KIND] <title>                            a callout: METRICS (lines "> - Label: value"), PASS, WAIT,
                                                  FAIL (review boxes), NOTE, WARNING, SUCCESS, BOX (bordered
                                                  Markdown with $$ math) and DETAILS (one fenced code block)
@@ -30,6 +34,7 @@ import csv
 import io
 import re
 import unicodedata
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 
 from app.agents.report_charts import spec_bytes, svg_bytes
@@ -40,6 +45,8 @@ END_OPTIONS = "<!-- end options -->"
 NAME = re.compile(r"^[a-z0-9_]+$")
 IMAGE = re.compile(r"^!\[([^\]]*)\]\(([^)\s]+\.svg)\)$")
 LINK_ONLY = re.compile(r"^\[([^\]]+)\]\(([^)\s#]+)\)$")
+GROUP_HEADING = re.compile(r"#### (Default option|Option|Show|Expand): (.+)")
+SINGLE = ("Show", "Expand")  # groups that hold one part: a hidden part, or an expandable section
 MORE_ROWS = re.compile(r"^_(\d[\d,]*) more rows: \[([^\]]+)\]\(([^)\s]+\.csv)\)_$")
 
 
@@ -126,6 +133,22 @@ class Doc:
             yield value
         self._end_options()
 
+    @contextmanager
+    def _single(self, kind: str, label: str):
+        self._end_options()
+        self._options = True
+        self._add(f"#### {kind}: {label}")
+        yield
+        self._end_options()
+
+    def show(self, label: str = "Show table values"):
+        """Blocks written inside `with doc.show():` stay hidden on the web page until the toggle is on."""
+        return self._single("Show", label)
+
+    def expand(self, label: str):
+        """Blocks written inside `with doc.expand(label):` form an expandable section on the web page."""
+        return self._single("Expand", label)
+
     def _end_options(self) -> None:
         if self._options:
             self._options = False
@@ -210,7 +233,7 @@ class Block:
     kind: str        # heading, text, caption, more_rows, table, figures, callout, math, code, download, options
     text: str = ""
     level: int = 0
-    title: str = ""
+    title: str = ""  # options: Option (tabs of a control), Show (a hidden part) or Expand (a section)
     rows: list[list[str]] = field(default_factory=list)
     items: list = field(default_factory=list)     # figures: [(alt, file)]; options: [Option]; more_rows: [file]
 
@@ -220,6 +243,7 @@ class Option:
     label: str
     default: bool
     blocks: list[Block] = field(default_factory=list)
+    kind: str = "Option"     # Option (one tab of a control), Show (a hidden part) or Expand (a section)
 
 
 @dataclass
@@ -310,13 +334,16 @@ def parse(text: str) -> Page:
             i += 1
             continue
         if line.startswith("#### "):
-            match = re.fullmatch(r"#### (Default option|Option): (.+)", line)
+            match = GROUP_HEADING.fullmatch(line)
             if not match:
                 raise ValueError(f"Unknown heading: {line}")
+            kind = "Option" if match.group(1).endswith("ption") else match.group(1)
+            if group is not None and (kind in SINGLE or group.title in SINGLE):
+                raise ValueError(f"A '{kind}' heading inside another group: {line}")
             if group is None:
-                group = Block("options")
+                group = Block("options", title=kind)
                 target.append(group)
-            group.items.append(Option(match.group(2), match.group(1) == "Default option"))
+            group.items.append(Option(match.group(2), match.group(1) == "Default option", kind=kind))
             i += 1
             continue
         if line == END_OPTIONS:

@@ -58,6 +58,29 @@ def release(tmp_path_factory, spec):
     return run_round(spec, adapter_for(spec), root, "test-001", DATE)
 
 
+def test_order_history_keeps_the_snapshot_counts(spec):
+    """The back-filled log rebuilds the snapshot's order counts and recency exactly, and no order predates signup."""
+    from app.agents.estimate_baseline import features_at, label_start
+
+    simulator = adapter_for(spec)
+    snapshot = simulator.snapshot("first", 3_000, spec.seed, DATE)
+    start = label_start(spec, DATE)
+    history = simulator.history(snapshot, spec.seed, DATE, (start,))
+    rebuilt = features_at(history, DATE).set_index("user_id")
+    expected = snapshot.set_index("user_id").loc[rebuilt.index]
+    for column in ("orders_7d", "orders_28d", "orders_90d", "lifetime_orders", "order_recency_days",
+                   "active_days_7d", "member"):
+        assert (rebuilt[column] == expected[column]).all(), column
+    assert (rebuilt["account_days"] >= expected["account_days"]).all()
+    orders = history["orders"].merge(history["users"], on="user_id")
+    assert orders["order_completed_time"].gt(orders["signup_time"]).all()
+    assert orders["order_completed_time"].lt(DATE).all() and not orders["order_id"].duplicated().any()
+    early = features_at(history, start)
+    assert not early.loc[~early["registered"], ["lifetime_orders", "active_days_7d", "member"]].any().any()
+    # Its own random stream: drawing the history does not change the snapshot.
+    assert simulator.snapshot("first", 3_000, spec.seed, DATE).equals(snapshot)
+
+
 def test_coupon_terms_follow_registered_plan():
     thresholds = threshold(np.array([99, 22, 30, 12]), np.array([0, 1, 2, 1]))
     assert thresholds.tolist() == [25, 25, 30, 15]
@@ -357,9 +380,10 @@ def test_streamlit_renders_every_stage_and_the_airflow_page(release, monkeypatch
             test.run(timeout=60)
             assert not test.exception, (stage, test.exception)
             assert len(test.button) >= 12  # stage rail buttons, not page links
+            assert '<div class="stage-handoff">' not in _page_text(test)  # no input and output box
+            assert '<nav class="uplift-switcher"' not in _page_text(test)  # no run switcher on the pipeline page
             if stage == "2":
                 assert "Treatment definition" in _page_text(test)
-                assert '<div class="stage-handoff">' not in _page_text(test)
             if stage == "3":
                 assert "proceed to stage 4" in _page_text(test)
         test = AppTest.from_file(str(app_path))
@@ -385,8 +409,32 @@ def test_round_records_every_stage_report(release, spec):
     review = record["stages"]["Data diagnose"]["review"]
     assert review["verdict"] == "proceed" and len(review["checks"]) == 7
     estimator = record["stages"]["Estimate"]
-    assert {"prediction_baseline", "segments", "effect_distribution", "uplift_tree_rules", "h2o"} <= set(estimator)
-    assert {"s_learner", "uplift_tree", "causal_forest"} <= set(record["model_selection"]["validation_dr_loss"])
+    assert {"prediction_baseline", "baseline_policy", "segments", "uplift_models", "uplift_tree_rules", "h2o"} <= set(estimator)
+    base, rule = estimator["prediction_baseline"], estimator["baseline_policy"]
+    assert base["selected"] in {"logistic_regression", "lightgbm"} and len(base["metrics"]) == 6
+    assert sum(base["splits"].values()) == base["registered"] == base["users"] - base["not_registered"]
+    assert rule["chosen_users"] == round(spec.coverage * spec.first_users)
+    # Three tiers by score (5%, 15%, 25% coupon); the difference is share × (predicted own coupon − no coupon).
+    assert [t["arm"] for t in rule["tiers"]] == list(range(1, len(spec.actions)))
+    assert sum(t["users"] for t in rule["tiers"]) == rule["chosen_users"]
+    assert rule["difference"] == pytest.approx(rule["share"] * sum(
+        t["users"] * (t["predicted"] - t["predicted_no_coupon"]) for t in rule["tiers"]) / rule["chosen_users"])
+    assert rule["bootstrap_draws"] >= rule["zero_draws"] >= 0
+    assert {"first_history_orders.parquet", "baseline_training.parquet", "baseline_scores.parquet"} <= {
+        p.name for p in data_folder(release).iterdir()}
+    from app.agents.estimate_selection import CANDIDATES
+    from app.agents.ml_workflow import mlflow_candidates
+
+    selection, uplift = record["model_selection"], estimator["uplift_models"]
+    assert set(selection["validation_dr_loss"]) == set(CANDIDATES) == {c["model"] for c in uplift["candidates"]}
+    assert uplift["candidates"][0]["model"] == selection["selected"]
+    # MLflow logs the values of round.json, under the same names.
+    logged = mlflow_candidates(record, spec)
+    for item in uplift["candidates"]:
+        metrics = logged[item["model"]]["metrics"]
+        assert metrics["validation_dr_loss"] == item["validation"]["dr_loss"]
+        assert metrics["validation_effect_arm1_mean"] == item["effects"]["1"]["mean"]
+        assert logged[item["model"]]["params"]["inputs"] == item["settings"]["inputs"]
     models = record["evaluation"]["models"]
     assert all(m["qini_ci"]["lower"] <= m["qini"] <= m["qini_ci"]["upper"] for m in models.values())
     assert abs(models["constant"]["qini"]) < 1e-12  # tied scores rank nobody first
@@ -435,7 +483,7 @@ def test_assignment_check_flags_feature_driven_assignment(release, spec):
     biased["group"] = np.where(biased["active_days_7d"] >= 4, 1, 0)
     flagged = assignment_check(biased, spec.model_copy(update={"actions": spec.actions[:2]}), 1)
     assert flagged["arms"]["1"]["auc"] > 0.6
-    segments = segment_uplift(test, test, test, spec)
+    segments = segment_uplift(test, spec)
     row = segments["rules"][0]
     assert row["adj_lower"] <= row["lower"] and row["adj_upper"] >= row["upper"]
 
@@ -559,14 +607,12 @@ STAGE_PAGES = {
                          "Online uplift policy test cohort · randomization strata",
                          "Effect of each coupon against no coupon (intention to treat)", "Design considerations"], set()),
     "03_data_diagnose.md": (["Seven diagnostic steps", "2 · Sample ratio", "3 · Pre-treatment balance",
-                             "4 · Assignment predictability and overlap", "5 · Leakage and serving parity",
-                             "6 · Shift and support", "7 · Label maturity"], {"balance", "leakage", "propensity"}),
-    "04_estimate.md": (["Tab: 4.1 Prediction baseline", "Tab: 4.1 Segment uplift", "k-means clusters",
-                        "Tab: 4.2 ML uplift models", "Why these candidates", "Candidates and validation loss",
-                        "Tab: Effect distribution", "Average predicted uplift by segment", "Tab: MLflow and H2O",
-                        "MLflow tracking", "H2O uplift random forest"],
-                       {"baseline_deciles", "baseline_roc", "effect_distribution", "segments_arm1", "segments_arm2",
-                        "segments_arm3"}),
+                             "4 · Assignment predictability and overlap", "5 · Leakage check",
+                             "6 · Covariate shift check", "7 · Label maturity"], {"balance", "propensity"}),
+    "04_estimate.md": (["Tab: Prediction baseline", "Prediction model", "Model checks", "Baseline strategy",
+                        "Tab: Segment uplift", "Matrix 1 · Strata (rule-defined groups)", "Matrix 2 · k-means clusters",
+                        "Tab: Machine learning uplift model", "Candidate models", "Model results"],
+                       {"baseline_deciles", "baseline_roc", "segments_strata", "segments_clusters"}),
     "05_evaluate.md": (["Scorecard", "Tab: 1 Outcome prediction", "Tab: 2 Effect accuracy", "Tab: 3 Ranking",
                         "Tab: 4 Calibration", "Tab: 5 Policy value",
                         "Budgeted candidate against the incumbent (same users)", "Tab: 6 Online incrementality",

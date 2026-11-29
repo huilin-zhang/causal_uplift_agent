@@ -338,13 +338,6 @@
   letter-spacing: normal;
 }
 [data-testid="stMainBlockContainer"] .st-key-proposal_setup_form .stage-heading h2 { font-size: 24px; }
-.stage-handoff {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
-  gap: 12px;
-  margin-block: 18px;
-}
-.stage-handoff > div { background: #f9fafb; border-radius: 10px; padding: 12px 14px; font-size: 14px; line-height: 21px; }
 .proposal-report { display: grid; gap: 8px; font-size: 14px; }
 .proposal-report p { margin: 0; font-size: 14px; }
 .report-table { overflow-x: auto; border: 1px solid #e6e9ee; border-radius: 10px; }

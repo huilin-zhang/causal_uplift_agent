@@ -77,10 +77,10 @@ def test_round_dates_follow_the_plan_campaign_calendar(tmp_path):
     """The round starts when the plan's campaign opens, not when someone clicks Run, and later cohorts open at
     local midnight too."""
     spec = load_spec(copy_experiment(tmp_path) / "plan" / "plan.yaml")
-    assert "from 2026-02-01 to 2026-02-07" in spec.summary.question_details
+    assert "from 2026-03-01 to 2026-03-07" in spec.summary.question_details
     first_at, _, online_at, _, next_at = round_dates(spec, spec.campaign_start_time)
-    assert first_at == pd.Timestamp("2026-02-01T05:00:00Z")  # midnight in America/New_York
-    assert online_at.tz_convert(spec.city_time_zone) == pd.Timestamp("2026-04-11", tz=spec.city_time_zone)
+    assert first_at == pd.Timestamp("2026-03-01T05:00:00Z")  # midnight in America/New_York
+    assert online_at.tz_convert(spec.city_time_zone) == pd.Timestamp("2026-05-09", tz=spec.city_time_zone)
     assert next_at.tz_convert(spec.city_time_zone).normalize() == next_at.tz_convert(spec.city_time_zone)
 
 

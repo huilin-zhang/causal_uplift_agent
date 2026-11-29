@@ -106,12 +106,12 @@ def diagnostics_review(stage: dict, snapshot: dict, assignment: dict, leakage: d
         ("4. Assignment predictability and overlap", worst_auc <= assignment["flag_lower_above"],
          f"highest lower 95% limit of assignment AUC = {worst_auc:.3f}",
          f"lower limit ≤ {assignment['flag_lower_above']}; design propensity 0.5 in every pair"),
-        ("5. Leakage and serving parity", not leakage["post_assignment_in_contract"] and
+        ("5. Leakage check", not leakage["post_assignment_in_contract"] and
          max(leakage["single_feature_outcome_auc"].values()) < leakage["flag_auc_above"],
          f"max single-feature outcome AUC = {max(leakage['single_feature_outcome_auc'].values()):.3f}; "
          f"post-assignment fields in contract: {len(leakage['post_assignment_in_contract'])}",
          f"No post-assignment fields; single-feature AUC < {leakage['flag_auc_above']}"),
-        ("6. Shift and support", shift["outside_share"] <= spec.max_ood and max(shift["feature_psi"].values()) <= spec.max_psi,
+        ("6. Covariate shift", shift["outside_share"] <= spec.max_ood and max(shift["feature_psi"].values()) <= spec.max_psi,
          f"{shift['outside_share']:.2%} of the next serving cohort outside support; max PSI = "
          f"{max(shift['feature_psi'].values()):.3f}", f"outside share ≤ {spec.max_ood:.0%}; PSI ≤ {spec.max_psi}"),
         ("7. Label maturity", stage.get("pending_primary", 0) == 0,

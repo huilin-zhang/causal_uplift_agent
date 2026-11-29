@@ -105,7 +105,7 @@ long_column: ordered_31_60d
 # Campaign calendar. The first assignment, the feature snapshot cutoff and the campaign start are the same moment:
 # local midnight that opens campaign_start_date. Features use only data from before that day. The online policy
 # test and the monitoring cohorts follow from this date (see ../data/data_generation.md, Dates in one round).
-campaign_start_date: 2026-02-01
+campaign_start_date: 2026-03-01
 city_time_zone: America/New_York
 # Windows after assignment: the campaign; the campaign plus 30 days; the campaign plus 60 days.
 campaign_hours: 168

@@ -1,8 +1,9 @@
 """Draw a stage report from its files in the release's results folder.
 
 The web app shows exactly what the stage report files hold (app/agents/report_format.py describes the
-format): tabs, option groups for interactive choices, metric tiles, review boxes, tables, and the
-interactive Vega-Lite chart behind each figure. Every file is checked against manifest.json before it is shown.
+format): tabs, option groups for interactive choices, parts shown on a toggle (such as a chart's table
+values), expandable sections, metric tiles, review boxes, tables, and the interactive Vega-Lite chart behind
+each figure. Every file is checked against manifest.json before it is shown.
 """
 
 from __future__ import annotations
@@ -23,6 +24,7 @@ from app.agents.report_format import Block, parse, slug, unesc
 
 STAGE_LINK = re.compile(r"\]\((\d\d)_[a-z_]+\.md(#[a-z0-9-]+)?\)")
 PLAN_LINK = re.compile(r"\]\(\.\./\.\./plan/([A-Za-z0-9_-]+)\.md\)")
+BOLD_CELL = re.compile(r"^\*\*[^*]+\*\*$")
 
 
 @st.cache_data(show_spinner=False, max_entries=256)
@@ -81,6 +83,16 @@ class View:
         # Deferred data: the file is read and checked only when the button is clicked.
         st.download_button(label, content, file_name=name, key=self.key("download"), on_click="ignore")
 
+    def table(self, rows: list[list[str]]) -> None:
+        """A table. One with **bold** cells (such as a CI that excludes 0) is drawn static, so the bold shows."""
+        frame = pd.DataFrame(rows[1:], columns=rows[0])
+        if any(BOLD_CELL.match(cell) for row in rows[1:] for cell in row):
+            # st.table renders Markdown in cells; escape every other Markdown character so it shows as written.
+            plain = frame.map(lambda cell: cell if BOLD_CELL.match(cell) else cell.replace("*", "\*"))
+            st.table(plain, hide_index=True)
+        else:
+            st.dataframe(frame, hide_index=True, width="stretch")
+
     def figures(self, items) -> None:
         columns = st.columns(len(items)) if len(items) > 1 else [st.container()]
         for column, (alt, svg) in zip(columns, items, strict=True):
@@ -125,7 +137,7 @@ class View:
                 st.caption(block.text + " in the full table.")
                 self.download(f"Download the full table ({block.items[0]})", block.items[0])
             elif block.kind == "table":
-                st.dataframe(pd.DataFrame(block.rows[1:], columns=block.rows[0]), hide_index=True, width="stretch")
+                self.table(block.rows)
             elif block.kind == "figures":
                 self.figures(block.items)
             elif block.kind == "callout":
@@ -136,6 +148,14 @@ class View:
                 st.code(block.text, language="text")
             elif block.kind == "download":
                 self.download(block.text, block.items[0])
+            elif block.kind == "options" and block.title == "Show":
+                part = block.items[0]
+                if st.toggle(part.label, key=self.key("show")):
+                    self.blocks(part.blocks)
+            elif block.kind == "options" and block.title == "Expand":
+                part = block.items[0]
+                with st.expander(unesc(part.label)):
+                    self.blocks(part.blocks)
             elif block.kind == "options":
                 labels = [option.label for option in block.items]
                 default = next((o.label for o in block.items if o.default), labels[0])

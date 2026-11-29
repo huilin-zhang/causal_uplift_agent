@@ -18,18 +18,6 @@ STAGES = (
 )
 SHORT_STAGES = STAGES
 PHASES = ("Data", "Data", "Data", "Model", "Model", "Decide", "Decide", "Deploy", "Deploy", "Deploy")
-STAGE_HANDOFFS = (  # (input, output) of each stage
-    ("Source tables, or the simulator for a simulated experiment", "Point-in-time user snapshots"),
-    ("User snapshot and experiment plan", "Experiment results: assignments, deliveries and outcomes"),
-    ("Assignments, covariates and outcomes", "Sample balance and data-quality checks"),
-    ("Checked sample and analysis plan", "Effect estimates with uncertainty"),
-    ("Effect estimates and held-out data", "Scorecard: accuracy, ranking, calibration and value"),
-    ("Estimated uplift and eligibility rules", "Candidate targeting policy"),
-    ("Candidate policy and budget", "Ranked audience within the offer cap"),
-    ("Candidate policy, baseline and traffic plan", "Randomized policy test readout"),
-    ("Plan, reports, review decisions and post-test outcomes", "Versioned evidence and a refreshed user snapshot"),
-    ("Refreshed snapshot, online evidence and thresholds", "Feature drift and response log"),
-)
 RECORD_STAGES = ("ETL", "Treatment", "Data diagnose", "Estimate", "Evaluate", "Policy", "Budget optimize",
                  "Online test", "Record", "Monitor")
 STATUS = {

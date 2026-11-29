@@ -176,9 +176,9 @@ The power covers the primary metric only; the guardrails must also pass, so the 
 
 | Event | Time (simulation) |
 |---|---|
-| Assignment and snapshot cutoff | 2026-04-11 00:00 America/New_York (04:00 UTC); campaign 2026-04-11 to 2026-04-17 |
-| Early read: primary outcome mature (37 days + 24 h lag) | 2026-05-19 |
-| Final read: post-campaign guardrail mature (67 days + 24 h lag) | 2026-06-18 |
+| Assignment and snapshot cutoff | 2026-05-09 00:00 America/New_York (04:00 UTC); campaign 2026-05-09 to 2026-05-15 |
+| Early read: primary outcome mature (37 days + 24 h lag) | 2026-06-16 |
+| Final read: post-campaign guardrail mature (67 days + 24 h lag) | 2026-07-16 |
 
 [`coupon_30d_retention_01`](coupon_30d_retention_01.md) section 5.3 derives these dates from its `campaign_start_date`.
 

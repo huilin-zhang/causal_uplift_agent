@@ -129,3 +129,51 @@ def trend(rows: list[dict], title: str, rules: list[float]):
         x=alt.X("week:O", title="Week"), y=alt.Y("value:Q", title=title), color="Series:N")
     lines = alt.Chart(pd.DataFrame({"y": rules})).mark_rule(color=RED, strokeDash=[4, 4]).encode(y="y:Q")
     return finish(chart + lines, 220)
+
+
+MATRIX_DARK, MATRIX_LIGHT = "#1a5fbf", "#86ade0"  # CI excludes 0 (bold in the table) / CI includes 0
+
+
+def uplift_matrix(rows: list[dict], groups: list[str], arms: list[str], shaded: set[str] = frozenset(),
+                  height: int | None = None):
+    """Uplift with 95% CI of each coupon (one panel each, shared scales) for every group.
+
+    rows: {"Group", "Coupon arm", "estimate", "lower", "upper"} in percentage points. Groups in `shaded` get a grey
+    band across every panel, so the rows of one feature family are easy to follow.
+    """
+    data = pd.DataFrame(rows)
+    data["Clear of 0"] = (data["lower"].gt(0) | data["upper"].lt(0)).map(
+        {True: "Range excludes 0", False: "Range includes 0"})
+    data["band"] = data["Group"].isin(shaded).astype(int)
+    y = alt.Y("Group:N", sort=groups, title=None,
+              axis=alt.Axis(grid=False, labelColor="#191919", labelFontSize=11.5, labelPadding=10, labelLimit=320))
+    color = alt.Color("Clear of 0:N", legend=None,
+                      scale=alt.Scale(domain=["Range excludes 0", "Range includes 0"], range=[MATRIX_DARK, MATRIX_LIGHT]))
+    tooltip = [alt.Tooltip("Group:N"), alt.Tooltip("Coupon arm:N"),
+               alt.Tooltip("estimate:Q", title="Uplift (pp)", format="+.2f"),
+               alt.Tooltip("lower:Q", title="95% CI low (pp)", format="+.2f"),
+               alt.Tooltip("upper:Q", title="95% CI high (pp)", format="+.2f")]
+    base = alt.Chart(data)
+    layers = []
+    if shaded:
+        layers.append(base.transform_filter("datum.band == 1").mark_rect(color="#f3f5f8").encode(y=y))
+    layers += [
+        base.mark_rule(color="#8c8c8c", strokeWidth=1).encode(x=alt.datum(0)),
+        base.mark_rule(strokeWidth=2.5, strokeCap="round").encode(
+            x=alt.X("lower:Q", title="Uplift rate (pp)", axis=alt.Axis(grid=True, format="d", tickCount=5)),
+            x2="upper:Q", y=y, color=color, tooltip=tooltip),
+        base.mark_point(filled=True, size=80, opacity=1, stroke="#ffffff", strokeWidth=1.5).encode(
+            x="estimate:Q", y=y, color=color, tooltip=tooltip),
+    ]
+    chart = alt.layer(*layers).properties(width=190, height=height or max(150, 30 * len(groups))).facet(
+        column=alt.Column("Coupon arm:N", sort=arms, header=alt.Header(title=None)), spacing=18,
+    ).resolve_scale(x="shared", y="shared").properties(
+        title=alt.Title("Coupon vs No Coupon Uplift Rate and 95% Confidence Interval",
+                        subtitle="Dot = uplift, line = 95% CI. Dark blue: the range excludes 0.", anchor="middle"))
+    return chart.configure_axis(labelColor="#666666", titleColor="#666666", labelFontSize=11, titleFontSize=11,
+                                titleFontWeight="normal", domain=False, ticks=False, gridColor="#e7e7e7",
+                                gridWidth=1, labelPadding=6).configure_header(
+        labelColor="#191919", labelFontSize=12, labelFontWeight=600, labelPadding=6).configure_title(
+        color="#191919", fontSize=15, fontWeight=600, subtitleColor="#666666", subtitleFontSize=11,
+        subtitlePadding=6, offset=14).configure_view(stroke=None).configure(
+        font="Segoe UI, Helvetica, Arial, sans-serif", background="#ffffff")

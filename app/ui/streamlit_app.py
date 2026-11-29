@@ -25,7 +25,6 @@ from app.ui import report_view  # noqa: E402
 from app.ui.runs import (  # noqa: E402
     PHASES,
     SHORT_STAGES,
-    STAGE_HANDOFFS,
     STAGES,
     STATUS,
     Run,
@@ -109,7 +108,6 @@ def header(page: str) -> None:
 
 
 RUN_LABELS = {"coupon_30d_retention": "r001", "nsw_job_training": "r002"}
-HIDDEN_SWITCHER_RUN_ID = "coupon_30d_retention_01-run001"
 
 
 def run_label(run: Run) -> str:
@@ -126,7 +124,7 @@ def breadcrumb(run: Run | None = None, page: str = "", runs: list[Run] | None = 
     if page:
         parts.append(escape(page))
     switcher = ""
-    switchable_runs = [item for item in (runs or []) if item.id != HIDDEN_SWITCHER_RUN_ID]
+    switchable_runs = runs or []
     if run and switchable_runs and any(item.id != run.id for item in switchable_runs):
         target = "plan" if page == "Plan" else "run"
         switches = []
@@ -264,21 +262,17 @@ def render_evidence(run: Run) -> None:
 
 def render_stage(run: Run, stage: int) -> None:
     status = run.stages[stage]
-    source, output = STAGE_HANDOFFS[stage]
     stage_label = "Open items" if status == "open" else STATUS[status][1]
     summary = ""
     if run.code == "coupon_30d_retention" and stage == 1:
         summary = '<p>Run the experiment: randomize users into four arms, issue the coupon and collect the results.</p>'
     status_styles = {"pass": "p", "recorded": "p", "fail": "f", "open": "w", "wait": "w",
                      "investigate": "w", "hold": "w", "advance": "p", "revert": "f"}
-    # The Treatment stage states its own definition, so it skips the generic input and output box.
-    handoff = "" if stage == 1 else (f'<div class="stage-handoff"><div><b>Input</b><br>{source}</div>'
-                                     f'<div><b>Output</b><br>{output}</div></div>')
     st.html(
         f'<div class="stage-heading"><span>Stage {stage + 1} of {len(STAGES)} · {PHASES[stage]}</span>'
         f'<div class="heading-line"><h2>{escape(STAGES[stage])}</h2>'
         f'<span class="pill pill-{status_styles.get(status, "n")}">{stage_label}</span></div>{summary}</div>'
-        f'{handoff}<h3 class="h3">Report</h3>'
+        '<h3 class="h3">Report</h3>'
     )
     if run.record and run.folder:
         manifest = load_manifest(run.folder)
@@ -379,7 +373,7 @@ def launch_simulation(run: Run) -> None:
 
 
 def render_run(run: Run, store: Store, runs: list[Run]) -> None:
-    breadcrumb(run, runs=runs)
+    breadcrumb(run)  # no run switcher on the pipeline page; the library lists every run
     run_hero(run)
     st.html('<section class="llm" aria-label="Run report">'
             '<span class="llm-label">Run report · From the plan and run record</span>'

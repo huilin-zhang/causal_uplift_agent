@@ -15,6 +15,8 @@ from app.causal.learners import KMeansUplift, Propensity, TLearner, XLearner, _c
 MODEL_NAMES = ("constant", "cluster", "s_learner", "t_learner", "x_learner", "uplift_tree", "causal_forest")
 
 TREE = {"n_jobs": 2, "n_estimators": 120, "min_child_samples": 100}
+# Causal forest: trees, users per leaf, share of train rows per tree, cross-fitting folds, outcome-model trees.
+FOREST = {"n_estimators": 200, "min_samples_leaf": 100, "max_samples": 0.45, "cv": 2, "outcome_trees": 80}
 
 COMPLEXITY = ("constant", "cluster", "uplift_tree", "s_learner", "t_learner", "x_learner", "causal_forest")
 
@@ -35,6 +37,8 @@ class UpliftTree:
     tree on Z splits where the effect differs. The tree is grown on one half of the training rows and each
     leaf's effect is re-estimated as a difference in means on the other half (Athey and Imbens 2016).
     """
+
+    MIN_ARM = 20  # a leaf with fewer estimation users in either arm gets the overall difference
 
     def __init__(self, seed: int, depth: int = 4, leaf: int = 500):
         self.tree = DecisionTreeRegressor(max_depth=depth, min_samples_leaf=leaf, random_state=seed)
@@ -58,7 +62,7 @@ class UpliftTree:
             self.leaf_support[int(leaf)] = (n_t, n_c)
             # A leaf without estimation support falls back to the overall difference.
             self.leaf_effect[int(leaf)] = (float(y[~grow][t_rows].mean() - y[~grow][c_rows].mean())
-                                           if n_t >= 20 and n_c >= 20 else float(overall))
+                                           if min(n_t, n_c) >= self.MIN_ARM else float(overall))
         self.features = list(x.columns)
         return self
 
@@ -143,10 +147,10 @@ def _forest(train: pd.DataFrame, spec: RoundSpec):
     from sklearn.dummy import DummyClassifier
 
     # Randomized with equal shares in every stratum: the class prior is the exact propensity.
-    forest = CausalForestDML(model_y=_reg(spec.seed, {**TREE, "n_estimators": 80}),
+    forest = CausalForestDML(model_y=_reg(spec.seed, {**TREE, "n_estimators": FOREST["outcome_trees"]}),
                              model_t=DummyClassifier(strategy="prior"), discrete_treatment=True,
-                             n_estimators=200, min_samples_leaf=100, max_samples=0.45, cv=2,
-                             random_state=spec.seed, n_jobs=2)
+                             n_estimators=FOREST["n_estimators"], min_samples_leaf=FOREST["min_samples_leaf"],
+                             max_samples=FOREST["max_samples"], cv=FOREST["cv"], random_state=spec.seed, n_jobs=2)
     forest.fit(train["outcome"].to_numpy(float), train["group"].to_numpy(int),
                X=train[list(spec.features)].to_numpy(float))
     # Parallel prediction sums trees in a varying order, so repeated scores differ by ~1e-16 and the

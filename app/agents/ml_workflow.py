@@ -26,7 +26,7 @@ from app.agents.catalog import (  # noqa: F401  (adapter_for, registry, experime
 from app.agents.contracts import ExperimentAdapter, RoundBlocked, RoundSpec, round_dates
 from app.agents.diagnose import audit, support
 from app.agents.estimate_models import fit_models, split
-from app.agents.estimate_selection import select_model
+from app.agents.estimate_selection import select_model, uplift_models
 from app.agents.evaluate_scorecard import model_scorecard
 from app.agents.evaluate_value import evaluate_policy
 from app.agents.monitor import monitor
@@ -62,25 +62,39 @@ def _mlflow(spec: RoundSpec, folder: Path, record: dict) -> dict:
     cfg = get_settings()
     cfg = {**cfg, "mlflow": {**cfg["mlflow"], "model_name": f"{spec.experiment_id}-uplift",
                             "experiment": f"{spec.experiment_id}-rounds"}}
+    candidates = mlflow_candidates(record, spec)
     selection = record["model_selection"]
-    evaluation = record["evaluation"]["models"]
-    candidates = {}
-    for name, loss in selection["validation_dr_loss"].items():
-        result = evaluation.get(name, {})
-        candidates[name] = {
-            "params": {"release": record["release_id"], "seed": spec.seed, "feature_version": spec.feature_version,
-                       "train_rows": record["stages"]["Estimate"]["splits"]["train"]},
-            "servable": name in selection["servable"],
-            "metrics": {"validation_dr_loss": loss,
-                        "validation_dr_loss_minus_best": selection["paired_vs_best"][name]["difference"],
-                        **{f"test_{key}": result.get(key) for key in
-                           ("qini", "auuc", "rate_autoc", "factual_auc", "factual_log_loss", "pehe")}}}
     params = {"release": record["release_id"], "round": record["round_id"], "seed": spec.seed,
               "plan_version": spec.plan_version, "feature_version": spec.feature_version,
               "first_users": spec.first_users, "online_users": spec.online.users, "coverage": spec.coverage,
               "budget_per_user": spec.budget_per_user, "decision": record["decision"]}
     return log_round(cfg, params, candidates, selection["selected"], folder / "model.joblib",
                      [folder / "round.json", folder / "report.md"])
+
+
+def mlflow_candidates(record: dict, spec: RoundSpec) -> dict:
+    """What MLflow logs for each uplift candidate, read from round.json (the master copy) and nothing else.
+
+    stages["Estimate"]["uplift_models"] is built once in estimate_selection.uplift_models; its settings become the
+    run's params and its validation results and effect spread its metrics, under the same names. Test metrics come
+    from round.json's stage 5 scorecard.
+    """
+    record_models = record["stages"]["Estimate"]["uplift_models"]
+    evaluation = record["evaluation"]["models"]
+    out = {}
+    for item in record_models["candidates"]:
+        name, result = item["model"], evaluation.get(item["model"], {})
+        validation = item["validation"]
+        metrics = {f"validation_{key}": float(value) for key, value in validation.items()}
+        for arm, spread in item["effects"].items():
+            metrics.update({f"validation_effect_arm{arm}_{key}": value for key, value in spread.items()})
+        metrics.update({f"test_{key}": result.get(key) for key in
+                        ("qini", "auuc", "rate_autoc", "factual_auc", "factual_log_loss", "pehe")})
+        out[name] = {"params": {"release": record["release_id"], "seed": spec.seed,
+                                "feature_version": spec.feature_version, "train_rows": record_models["train_users"],
+                                "validation_rows": record_models["validation_users"], **item["settings"]},
+                     "servable": True, "metrics": metrics}
+    return out
 
 
 def run_round(spec: RoundSpec, adapter: ExperimentAdapter, root: Path, release_id: str,
@@ -309,7 +323,7 @@ def _execute(spec: RoundSpec, adapter: ExperimentAdapter, folder: Path, data: Pa
     """`folder` receives results (model, policy actions); `data` receives every data table."""
     from app.agents import (
         diagnose,
-        estimate_effects,
+        estimate_baseline,
         estimate_h2o,
         estimate_segments,
         treatment_assignment,
@@ -336,6 +350,13 @@ def _execute(spec: RoundSpec, adapter: ExperimentAdapter, folder: Path, data: Pa
         raise RoundBlocked(f"Snapshot contract failed for {', '.join(failed)}. {json.dumps(contracts, default=str)}")
     save_frame(data, "first_snapshot", initial)
     save_frame(data, "online_snapshot", online)
+    # Order history before the campaign, for the prediction baseline (4.1): its label week starts at
+    # label_start(), and app activity is recorded there too. Only a simulator that back-fills history offers it.
+    history = (adapter.history(initial, spec.seed, first_at, (estimate_baseline.label_start(spec, first_at),))
+               if hasattr(adapter, "history") else None)
+    if history is not None:
+        for name, frame in history.items():
+            save_frame(data, f"first_history_{name}", frame)
     clock = _timer(record, "ETL", clock)
 
     # 2 · Treatment: run the experiment (describe the eligible users, randomize, deliver) and collect results.
@@ -391,8 +412,9 @@ def _execute(spec: RoundSpec, adapter: ExperimentAdapter, folder: Path, data: Pa
     except ValueError as exc:
         raise RoundBlocked(str(exc)) from exc
     h2o = estimate_h2o.fit_predict(train, {"validation": validation, "test": test}, spec)
-    extra_validation = {"h2o_uplift_forest": h2o["predictions"]["validation"]} if h2o["status"] == "fitted" else None
-    record["model_selection"] = select_model(models, validation, extra_validation)
+    record["model_selection"] = select_model(models, validation)
+    candidates = uplift_models(models, validation, record["model_selection"], [a.name for a in spec.actions],
+                               spec.actions[1].probability, spec.seed, len(train))
     joblib.dump(models, folder / "model.joblib", compress=3)
     truth = adapter.truth(test) if spec.simulation else None
     if truth is not None:
@@ -404,12 +426,21 @@ def _execute(spec: RoundSpec, adapter: ExperimentAdapter, folder: Path, data: Pa
              **{f"true_{action.name}": truth[:, i] for i, action in enumerate(spec.actions)},
              **({f"true_later_orders_{action.name}": later[:, i] for i, action in enumerate(spec.actions)}
                 if later is not None else {})}))
+    baseline = {}
+    if history is not None:
+        # Prediction baseline: train the prediction model on the label week before the campaign, score everyone at
+        # the campaign start, and estimate the three-tier strategy with a cross-fitted retention model.
+        model_record, policy, table, scores = estimate_baseline.run(history, initial, joined,
+                                                                    spec, first_at)
+        save_frame(data, "baseline_training", table)
+        save_frame(data, "baseline_scores", scores)
+        baseline = {"prediction_baseline": model_record, "baseline_policy": policy}
     stages["Estimate"] = {
         "status": "pass", "splits": {"train": len(train), "validation": len(validation), "test": len(test)},
         "feature_order": list(spec.features),
-        "prediction_baseline": estimate_segments.prediction_baseline(models, test),
-        "segments": estimate_segments.segment_uplift(main, train, pd.concat([validation, test]), spec),
-        "effect_distribution": estimate_effects.effect_distribution(models, test, spec, truth),
+        **baseline,
+        "segments": estimate_segments.segment_uplift(main, spec),
+        "uplift_models": candidates,
         "uplift_tree_rules": models.trees[spec.online.incumbent_action - 1].rules(),
         "h2o": {key: value for key, value in h2o.items() if key != "predictions"}}
     clock = _timer(record, "Estimate", clock)

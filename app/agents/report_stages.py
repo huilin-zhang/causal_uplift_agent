@@ -11,17 +11,17 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 import altair as alt
+import numpy as np
 import pandas as pd
 
+from app.agents.estimate_baseline import MODELS as MODEL_NAMES
 from app.agents.report_charts import (
-    BLUE,
     RED,
     band_chart,
-    error_bars,
     finish,
-    histogram,
     identity_scatter,
     roc_chart,
+    uplift_matrix,
 )
 from app.agents.report_fmt import FEATURES, check, ci, label, money, num, pct, pp
 from app.agents.report_format import Doc, data_link, esc_money, slug, stage_link
@@ -241,6 +241,10 @@ def treatment(doc: Doc, ctx: Context) -> None:
 
 # Stage 3 · Data diagnose -----------------------------------------------------------------------
 
+# Rounds recorded before these steps were renamed still carry the old names in round.json.
+STEP_NAMES = {"5. Leakage and serving parity": "5. Leakage check", "6. Shift and support": "6. Covariate shift"}
+
+
 def diagnostics(doc: Doc, ctx: Context) -> None:
     record = ctx.record
     data = record["stages"]["Data diagnose"]
@@ -251,8 +255,8 @@ def diagnostics(doc: Doc, ctx: Context) -> None:
                     f"Review · {'Pass — proceed to stage 4 (Estimate)' if ok else review['verdict'].capitalize()}",
                     review["summary"])
         doc.section("Seven diagnostic steps")
-        doc.table([{"Step": row["step"], "Result": check(row["passed"]), "Evidence": row["result"], "Rule": row["rule"]}
-                   for row in review["checks"]])
+        doc.table([{"Step": STEP_NAMES.get(row["step"], row["step"]), "Result": check(row["passed"]),
+                    "Evidence": row["result"], "Rule": row["rule"]} for row in review["checks"]])
     allocation = data["allocation"]
     doc.section("2 · Sample ratio", f"Chi-square goodness of fit on assigned users, p = {allocation['srm_p']:.3f}.")
     total = sum(allocation["counts"].values())
@@ -274,41 +278,43 @@ def diagnostics(doc: Doc, ctx: Context) -> None:
     assignment = data.get("assignment_prediction")
     if assignment:
         link = stage_link(2, slug(STRATA_HEADING))
-        doc.section("4 · Assignment predictability and overlap",
-                    "A five-fold out-of-fold LightGBM model uses user attributes and strata to predict whether a user "
-                    f"received the coupon for each coupon-vs-no-coupon pair ([stratum definition]({link})). "
-                    "Coupons were given in equal shares in every stratum, so the true AUC is "
-                    "0.50 (a coin flip) and every user's chance of a coupon is 0.50. If assignment was random, the "
-                    "model cannot beat a coin flip, and its scores should cluster around 0.5 for both groups.")
+        doc.section("4 · Assignment predictability and overlap")
+        doc.text("**Assignment prediction (ROC AUC)**")
+        doc.text("A five-fold out-of-fold LightGBM model uses user attributes and strata to predict whether a user "
+                 f"received the coupon for each coupon-vs-no-coupon pair ([stratum definition]({link})).")
         doc.table([{"Comparison": f"{ctx.actions[int(arm)]} vs {ctx.actions[0]}", "Users": item["n"],
                     "ROC AUC": f"{item['auc']:.3f}", "95% CI": f"[{item['lower']:.3f}, {item['upper']:.3f}]",
                     "Score range": f"{item['score_range'][0]:.3f}–{item['score_range'][1]:.3f}",
                     "Check": check(item["lower"] <= assignment["flag_lower_above"])}
                    for arm, item in assignment["arms"].items()])
+        doc.text("**Propensity overlap.** Distribution of the same scores for each group. Both groups should "
+                 "cluster around 0.5 and overlap fully.")
         doc.figure("propensity", _propensity_chart(ctx, assignment), "Fitted propensity by group for each comparison",
                    "Fitted propensity of control and treated users for each coupon against no coupon. The dashed "
                    "line is the designed propensity of 0.5.")
     leakage = data.get("leakage")
     if leakage:
-        doc.section("5 · Leakage and serving parity",
-                    f"Post-assignment fields in the feature contract: {leakage['post_assignment_in_contract'] or 'none'}. "
-                    f"Rows available after assignment: {leakage['rows_available_after_assignment']}. A single feature "
-                    f"that predicts the outcome with AUC above {leakage['flag_auc_above']} would suggest leakage.")
-        bars = pd.DataFrame({"Feature": list(leakage["single_feature_outcome_auc"]),
-                             "AUC": list(leakage["single_feature_outcome_auc"].values())})
-        chart = alt.Chart(bars).mark_bar(color=BLUE).encode(x=alt.X("AUC:Q", scale=alt.Scale(domain=[0.5, 1])),
-                                                            y=alt.Y("Feature:N", sort="-x", title=None))
-        rule = alt.Chart(pd.DataFrame({"x": [leakage["flag_auc_above"]]})).mark_rule(
-            color=RED, strokeDash=[4, 4]).encode(x="x:Q")
-        doc.figure("leakage", finish(chart + rule, 240), "Single-feature outcome AUC",
-                   f"Outcome AUC of each feature alone; highest {bars['AUC'].max():.3f}. The dashed line is the "
-                   f"leakage flag at {leakage['flag_auc_above']}.")
+        aucs = list(leakage["single_feature_outcome_auc"].values())
+        fields, late = leakage["post_assignment_in_contract"], leakage["rows_available_after_assignment"]
+        doc.section("5 · Leakage check")
+        doc.text(f"- **Post-assignment fields in the feature contract:** {len(fields)}"
+                 + (f" ({', '.join(fields)})" if fields else "") + "\n"
+                 f"- **Feature rows available after assignment:** {late}\n"
+                 f"- **Single-feature AUC:** {min(aucs):.3f} to {max(aucs):.3f} (take each pre-campaign feature "
+                 "alone and check whether users with higher values reach the primary outcome more often. A feature "
+                 "known before the campaign should not predict the outcome almost perfectly, so a value above "
+                 f"{leakage['flag_auc_above']} would suggest leakage.)")
     shift = data.get("shift")
     if shift:
-        doc.section("6 · Shift and support", f"Next serving cohort against this snapshot: "
-                    f"{pct(shift['outside_share'], 2)} of users fall outside the training range of at least one feature.")
+        doc.section("6 · Covariate shift check",
+                    "Compare the distribution of features for users of the first coupon experiment and the users of "
+                    "the later uplift policy test.")
         doc.table([{"Feature": name, "PSI": f"{value:.4f}", "Users outside range": shift["outside_by_feature"][name]}
                    for name, value in shift["feature_psi"].items()])
+        doc.text("**PSI (Population Stability Index):** split each feature into 10 bins using the first-experiment "
+                 "users, then sum (policy-test share − first-experiment share) × ln(policy-test share ÷ "
+                 "first-experiment share) over the bins. 0 means identical distributions; above "
+                 f"{ctx.spec.get('max_psi', 0.2)} flags a shift.")
     maturity = data.get("maturity")
     if maturity:
         doc.section("7 · Label maturity", f"Read at {data['read_at'][:16].replace('T', ' ')} UTC.")
@@ -356,188 +362,377 @@ def _propensity_chart(ctx: Context, assignment: dict):
 
 # Stage 4 · Estimate ----------------------------------------------------------------------------
 
-DESCRIPTIONS = {
-    "constant": "Same train-set A/B difference for everyone (no-targeting reference)",
-    "cluster": "k-means on features, then the A/B difference within each cluster",
-    "s_learner": "One LightGBM with the arm as an input; score each user under every arm",
-    "t_learner": "One LightGBM per arm; arm model minus the shared control model",
-    "x_learner": "Imputed individual effects from the other arm's model, blended by the 50/50 pair propensity",
-    "uplift_tree": "Depth-4 transformed-outcome tree; leaf effects re-estimated on held-back train rows",
-    "causal_forest": "econml CausalForestDML, multi-valued treatment, known prior propensity, honest splits",
-    "h2o_uplift_forest": "H2O UpliftDRF (KL split, 50 trees), one forest per coupon arm vs control"}
+CANDIDATE_TABLE = (  # (model, how it works, library) of the candidate models table
+    ("s_learner", "One model with the coupon as an input. Score each user under every arm and subtract the no-coupon "
+                  "score.", "LightGBM"),
+    ("t_learner", "One model per arm. Effect = arm model minus the no-coupon model.", "LightGBM"),
+    ("x_learner", "Imputed individual effects from the other arm's model, blended by the arm propensity.", "LightGBM"),
+    ("uplift_tree", "A depth-4 tree whose leaves are readable segments; leaf effects re-estimated on held-back train "
+                    "rows.", "scikit-learn"),
+    ("causal_forest", "A forest whose splits look for where the coupon effect differs; honest splits and confidence "
+                      "intervals.", "econml"),
+)
+CANDIDATE_NAMES = {"s_learner": "S-Learner", "t_learner": "T-Learner", "x_learner": "X-Learner",
+                   "uplift_tree": "Uplift tree", "causal_forest": "Causal forest"}
+SETTING_LABELS = {"trees_learning_rate_leaves": "Trees, learning rate, leaves",
+                  "row_and_feature_sampling": "Row and feature sampling", "cross_fitting_folds": "Cross-fitting folds"}
 
 
-def _selection_reason(record: dict) -> str:
-    selection = record["model_selection"]
-    losses = selection["validation_dr_loss"]
-    paired = selection.get("paired_vs_best") or {n: {"difference": v - min(losses.values()), "se": 0.0}
-                                                for n, v in losses.items()}
-    chosen = selection["selected"]
-    within = [label(n) for n in selection.get("within_one_se", [])]
-    text = (f"{label(chosen)} has the lowest validation DR loss among the servable models "
-            f"({losses[chosen]:.5f} on {selection.get('validation_rows', 0):,} validation users). ")
-    if selection.get("best_overall") and selection["best_overall"] != chosen:
-        text += (f"{label(selection['best_overall'])} scored lower but is not servable by the Python "
-                 "policy service, so it stays an offline benchmark. ")
-    if len(within) > 1:
-        text += (f"The losses of {', '.join(within)} are within one standard error of the best, so the "
-                 "validation data cannot clearly separate them; the held-out scorecard in stage 5 is the deciding evidence. ")
-    runner = min((n for n in losses if n != chosen), key=losses.get, default=None)
-    if runner:
-        text += (f"Runner-up: {label(runner)} (+{paired[runner]['difference']:.5f}, "
-                 f"SE {paired[runner]['se']:.5f}).")
-    return text
+def _signed(value: float, digits: int = 2) -> str:
+    """A signed number with a true minus sign, such as −0.66."""
+    return f"{value:+.{digits}f}".replace("-", "−")
+
+
+def _pp(value: float, digits: int = 2) -> str:
+    return f"{_signed(value * 100, digits)} pp"
 
 
 def _arm_options(ctx: Context, default: int):
     return [(a, ctx.actions[a]) for a in range(1, len(ctx.actions))], default
 
 
-def estimate(doc: Doc, ctx: Context) -> None:
+def _utc(text: str) -> str:
+    return f"{pd.Timestamp(text).tz_convert('UTC'):%Y-%m-%d %H:%M}"
+
+
+def _prediction_baseline(doc: Doc, ctx: Context) -> None:
+    """Prediction model trained on the label week before the campaign, and the three-tier strategy it ranks."""
+    stage = ctx.record["stages"]["Estimate"]
+    base, policy = stage.get("prediction_baseline"), stage.get("baseline_policy")
+    if not base or "metrics" not in base:
+        doc.note("This round has no order history before the campaign, so no prediction model was trained.")
+        return
+    share = base["top"]["share"]
+    doc.section("Prediction model", "Who is likely to have a higher retention rate without a coupon?")
+    doc.math("Y = f(X)")
+    doc.math(r"""Y = \left\{
+  \begin{aligned}
+    1 &\quad \text{First order from START to END UTC, and a second order within DAYS days of it} \\
+    0 &\quad \text{Every other user, including users with no order in the window}
+  \end{aligned}
+\right.""".replace("START", _utc(base["label_start"])).replace("END", _utc(base["label_end"]))
+             .replace("DAYS", str(base["reorder_days"])))
+    doc.text(f"- **X:** user features recorded up to {_utc(base['feature_time'])} UTC, built from the order log "
+             "before that time.\n"
+             f"- **Unit:** {base['users']:,} users. {base['not_registered']:,} had not signed up by "
+             f"{_utc(base['feature_time'])} UTC; they are left out of training and of the checks below, and are "
+             f"still ranked on {_utc(base['scored_at'])} UTC. For {base['signup_moved']:,} users the order log "
+             "needed an earlier signup date than the snapshot's account age.\n"
+             "- **Method:** Logistic regression, LightGBM.")
+    splits = base["splits"]
+    doc.section("Model checks",
+                f"The {base['registered']:,} users who had signed up are split at random into train "
+                f"({splits['train']:,}), validation ({splits['validation']:,}) and test ({splits['test']:,}). Both "
+                "models are fit on train, the better one is chosen on validation, and the test numbers are reported "
+                f"once. Y = 1 for {base['label_positives']:,} of them ({pct(base['label_rate'])}).")
+    doc.table([{"Model": MODEL_NAMES[r["model"]], "Split": r["split"].capitalize(), "Users": f"{r['users']:,}",
+                "ROC AUC": f"{r['auc']:.3f}", "LogLoss": f"{r['log_loss']:.4f}", "MSE": f"{r['mse']:.4f}",
+                "MSE, constant rate": f"{r['mse_constant']:.4f}", "Mean predicted": pct(r["mean_predicted"]),
+                "Observed Y = 1 rate": pct(r["observed"])} for r in base["metrics"]])
+    top = base["top"]
+    test = next(r for r in base["metrics"] if r["model"] == base["selected"] and r["split"] == "test")
+    train = next(r for r in base["metrics"] if r["model"] == base["selected"] and r["split"] == "train")
+    valid = next(r for r in base["metrics"] if r["model"] == base["selected"] and r["split"] == "validation")
+    doc.text(f"MSE, constant rate: the MSE of giving every user the Y = 1 rate of the training users "
+             f"({pct(base['train_rate'])}).\n\n"
+             f"Selected model (lower validation LogLoss): **{MODEL_NAMES[base['selected']]}**.\n\n"
+             f"- **Ranking.** Test ROC AUC {test['auc']:.3f}: the chance that a random user with Y = 1 gets a higher "
+             "score than a random user with Y = 0 (0.5 is a coin flip).\n"
+             f"- **Overfitting.** Train AUC {train['auc']:.3f} (in-sample, so optimistic) against test AUC "
+             f"{test['auc']:.3f}; validation AUC {valid['auc']:.3f}.\n"
+             f"- **Accuracy of the probabilities.** Test MSE {test['mse']:.4f} against {test['mse_constant']:.4f} "
+             "for the constant rate; lower is better.\n"
+             f"- **Calibration.** Mean predicted {pct(test['mean_predicted'])} against observed "
+             f"{pct(test['observed'])} on test, and the decile chart below.\n"
+             f"- **Top {share:.0%}.** The {top['users']:,} test users with the highest scores have an observed "
+             f"Y = 1 rate of {pct(top['observed'])}, against {pct(top['rest_observed'])} for the other "
+             f"{1 - share:.0%}; they hold {pct(top['positives_captured'])} of the test users with Y = 1.")
+    deciles = pd.DataFrame(base["deciles"])
+    doc.figure_row([("baseline_roc", roc_chart({MODEL_NAMES[base["selected"]]: base["roc"]}),
+                     "ROC curve of the selected model on test"),
+                    ("baseline_deciles", identity_scatter(deciles, "predicted", "observed", "Predicted Y = 1 rate",
+                                                          "Observed Y = 1 rate"),
+                     "Predicted against observed Y = 1 rate by score decile")],
+                   "Left: ROC curve of the selected model on test. Right: predicted against observed Y = 1 rate in "
+                   "each score decile of test users.")
+    if not policy or "tiers" not in policy:
+        return
+    _baseline_strategy(doc, ctx, base, policy)
+
+
+def _baseline_strategy(doc: Doc, ctx: Context, base: dict, policy: dict) -> None:
+    actions, share = ctx.actions, policy["share"]
+    tiers = policy["tiers"]
+    names = ["highest", "middle", "lowest"] if len(tiers) == 3 else [str(i) for i in range(1, len(tiers) + 1)]
+    parts = "thirds" if len(tiers) == 3 else f"{len(tiers)} equal parts"
+    doc.section("Baseline strategy",
+                f"- Rank all {policy['total_users']:,} users by predicted probability on {_utc(base['scored_at'])} "
+                f"UTC, from high to low. The top {share:.0%} ({policy['chosen_users']:,} users) get the promotion.\n"
+                f"- The chosen users are split into equal {parts} by predicted probability: "
+                + ", ".join(f"the {name} {'third' if len(tiers) == 3 else 'part'} "
+                            f"{'gets ' if i == 0 else ''}a {actions[t['arm']].removesuffix(' coupon')} coupon"
+                            for i, (name, t) in enumerate(zip(names, tiers, strict=True))).replace(
+                    f", the {names[-1]}", f" and the {names[-1]}") + ".")
+    arms = ", ".join(["no coupon", *(a.removesuffix(" coupon") for a in actions[1:])])
+    doc.text("**Estimated retention rate of the baseline strategy**")
+    doc.text("1. **Retention model.** P(Y = 1) = g(X, T)\n"
+             f"   - **Y:** the primary outcome from [02_treatment]({stage_link(2, 'arms')}).\n"
+             f"   - **X:** user features at {_utc(base['scored_at'])} UTC.\n"
+             f"   - **T:** the coupon ({arms}), used as an input.\n"
+             "   - **Users:** the randomized arms of the coupon experiment.\n"
+             "   - **Method:** LightGBM (the S-Learner in the Machine learning uplift model tab), with "
+             f"{policy['folds']}-fold cross-fitting so no user is scored by a model that saw their own outcome.\n"
+             f"2. **Score the chosen users.** For each of the {policy['chosen_users']:,} chosen users, predict "
+             "retention with the coupon the strategy gives them, and with no coupon.\n"
+             f"3. **Rates.** The rate of each {'third' if len(tiers) == 3 else 'part'} is the mean predicted "
+             f"retention of its users. The other {1 - share:.0%} get no coupon under both policies, so their rate "
+             "is the observed rate of not-chosen users in the no-coupon arm.")
+    doc.box("", f"Strategy retention rate = {share:.0%} × (chosen users, predicted with their coupon) + "
+                f"{1 - share:.0%} × (not chosen users, observed with no coupon)\n\n"
+                f"Difference against no coupon = {share:.0%} × (chosen users: predicted with their coupon − "
+                "predicted with no coupon)")
+    doc.text(f"The 95% CI comes from {policy['bootstrap_draws']:,} bootstrap draws: resample the experiment users "
+             "within each arm, refit the cross-fitted model and redo steps 2–3. As a check, each "
+             f"{'third' if len(tiers) == 3 else 'part'}'s predicted rate is shown next to the observed rate of its "
+             "users who were randomly given the same coupon.")
+    rows = [{"Group": f"Chosen, {name} {'third' if len(tiers) == 3 else 'part'}", "Users": f"{t['users']:,}",
+             "Coupon": actions[t["arm"]], "Predicted retention": pct(t["predicted"]),
+             "Observed rate, same coupon (users)": f"{pct(t['observed_same_coupon']['rate'])} "
+                                                   f"({t['observed_same_coupon']['users']:,})"}
+            for name, t in zip(names, tiers, strict=True)]
+    rest = policy["not_chosen"]
+    rows.append({"Group": "Not chosen", "Users": f"{rest['users']:,}", "Coupon": "No coupon",
+                 "Predicted retention": "Not scored",
+                 "Observed rate, same coupon (users)": f"{pct(rest['observed_no_coupon']['rate'])} "
+                                                       f"({rest['observed_no_coupon']['users']:,})"})
+    doc.table(rows)
+
+    def rate(value, interval):
+        return f"{value:.2%} (95% CI {interval[0] * 100:.2f} to {interval[1] * 100:.2f})"
+
+    diff, diff_ci = policy["difference"], policy["difference_ci"]
+    doc.table([
+        {"Policy": "No coupon for anyone", "Retention rate": rate(policy["no_coupon_rate"], policy["no_coupon_ci"]),
+         "Coupon cost / user": money(0, 3)},
+        {"Policy": "Baseline strategy", "Retention rate": rate(policy["strategy_rate"], policy["strategy_ci"]),
+         "Coupon cost / user": money(policy["cost_per_user"], 3)},
+        {"Policy": "Difference", "Retention rate": f"{_pp(diff)} (95% CI {_signed(diff_ci[0] * 100)} to "
+                                                   f"{_signed(diff_ci[1] * 100)})",
+         "Coupon cost / user": money(policy["cost_per_user"], 3)}])
+    doc.text(f"Coupon cost / user = Σ (users in each {'third' if len(tiers) == 3 else 'part'} × redeemed coupon value "
+             f"per user of that {'third' if len(tiers) == 3 else 'part'} in its coupon arm) ÷ "
+             f"{policy['total_users']:,}.")
+    predicted = [t["predicted"] - t["predicted_no_coupon"] for t in tiers]
+    observed = [t["observed_same_coupon"]["rate"] - t["observed_no_coupon"]["rate"] for t in tiers]
+    per_arm = np.mean([t["observed_same_coupon"]["users"] for t in tiers])
+
+    def listed(values):
+        text = [_signed(v * 100) for v in values]
+        return ", ".join(text[:-1]) + f" and {text[-1]}" if len(text) > 1 else text[0]
+
+    each = "third" if len(tiers) == 3 else "part"
+    lines = [f"- **Result:** the strategy adds {_pp(diff)} retention at {money(policy['cost_per_user'], 3)} per user.",
+             f"- **Predicted coupon effect:** {'almost none in any ' + each + ' (' if max(map(abs, predicted)) < 0.005 else ''}"
+             f"{listed(predicted)} pp{')' if max(map(abs, predicted)) < 0.005 else ' in the ' + parts}.",
+             f"- **Observed coupon effect:** {listed(observed)} pp in the experiment (about {per_arm:,.0f} users per "
+             f"arm in each {each}). Reading the observed rates directly gives {_pp(policy['observed_difference'])} "
+             f"(95% CI {_signed(policy['observed_difference_ci'][0] * 100)} to "
+             f"{_signed(policy['observed_difference_ci'][1] * 100)})."]
+    s_learner = next((c for c in ctx.record["stages"]["Estimate"].get("uplift_models", {}).get("candidates", [])
+                      if c["model"] == "s_learner"), None)
+    if abs(diff) < abs(policy["observed_difference"]) / 2:
+        why = "- **Why they differ:** the model shrinks the coupon effect toward zero, in line with the Machine " \
+              "learning uplift model tab"
+        if s_learner and all(abs(e["median"]) < 1e-12 for e in s_learner["effects"].values()):
+            why += ", where the S-Learner predicts a median effect of zero for every coupon"
+        lines.append(why + ".")
+    observed_ci = policy["observed_difference_ci"]
+    if policy["zero_draws"]:
+        lines.append(f"- **CI:** too narrow, because in {policy['zero_draws']} of {policy['bootstrap_draws']} "
+                     "bootstrap draws the model does not use the coupon at all, so the difference is exactly 0. The "
+                     "CI of the observed reading above does not have this problem.")
+    elif diff_ci[1] - diff_ci[0] < (observed_ci[1] - observed_ci[0]) / 2:
+        lines.append(f"- **CI:** much narrower than the CI of the observed reading ({_signed(observed_ci[0] * 100)} "
+                     f"to {_signed(observed_ci[1] * 100)} pp), because the model shrinks the coupon effect toward "
+                     "zero in every draw. It shows the model's uncertainty, not the uncertainty about the coupon "
+                     "effect.")
+    doc.text("**Findings**")
+    doc.text("\n".join(lines))
+
+
+def _cell_text(effect: dict | None) -> str:
+    if not effect:
+        return "—"
+    text = f"{_pp(effect['effect'])} ({_signed(effect['lower'] * 100)} to {_signed(effect['upper'] * 100)})"
+    return f"**{text}**" if effect["lower"] > 0 or effect["upper"] < 0 else text
+
+
+def _segment_uplift(doc: Doc, ctx: Context) -> None:
+    actions = ctx.actions
+    segments = ctx.record["stages"]["Estimate"].get("segments")
+    if not segments:
+        doc.note("This round has no segment results.")
+        return
+    arms = actions[1:]
+    rules = segments["rules"]
+    example = rules[0]
+    family = example["family"].split(" (")[0]
+    p0, p1 = example["orders_control"] / example["n_control"], example["orders_arm"] / example["n_arm"]
+    doc.text("Observed uplift of each coupon inside groups of users.")
+    doc.text("**How each number in the matrices is calculated**")
+    doc.text("- **Groups.** Every group is built only from features recorded before the coupon was sent (activity, "
+             "lifecycle, past orders, membership).\n"
+             "- **Uplift rate = coupon-arm retention rate − no-coupon retention rate, in the same group.** "
+             f"E.g. {family} {example['segment']}, {actions[example['arm']]}: the no-coupon users retained at "
+             f"{p0:.2%} ({example['orders_control']:,} of {example['n_control']:,}) and the "
+             f"{actions[example['arm']]} users at {p1:.2%} ({example['orders_arm']:,} of {example['n_arm']:,}), so "
+             f"uplift = {_pp(example['effect'])}.\n"
+             "- **95% CI.** The range the true uplift is likely in, given the sample size: uplift ± 1.96 × "
+             "√(p₁(1 − p₁)/n₁ + p₀(1 − p₀)/n₀), where p₁, n₁ are the coupon rate and users and p₀, n₀ the "
+             "no-coupon rate and users. If the range contains 0, the data cannot tell the coupon apart from no "
+             "effect. **Bold** marks a range that does not contain 0.\n"
+             "- **Rows of different families overlap.** Each user is in one row of every family (engagement, "
+             "lifecycle, order count, member), so rows from different families are different cuts of the same users "
+             "and do not add up.")
+    doc.section("Matrix 1 · Strata (rule-defined groups)",
+                "Uses every randomized user. Cell: uplift against no coupon (95% CI).")
+    keys = list(dict.fromkeys((r["family"], r["segment"]) for r in rules))
+    families = list(dict.fromkeys(f for f, _ in keys))
+    name = {key: f"{key[0].split(' (')[0]}: {key[1]}" for key in keys}
+    shaded = {name[key] for key in keys if families.index(key[0]) % 2}
+    cells = {(r["family"], r["segment"], r["arm"]): r for r in rules}
+    doc.figure("segments_strata",
+               uplift_matrix([{"Group": name[key], "Coupon arm": actions[a], "estimate": r["effect"] * 100,
+                               "lower": r["lower"] * 100, "upper": r["upper"] * 100}
+                              for key in keys for a in range(1, len(actions)) if (r := cells.get((*key, a)))],
+                             [name[key] for key in keys], arms, shaded, height=330),
+               "Uplift of each coupon against no coupon in each group, with 95% CIs",
+               "Uplift of each coupon against no coupon in every rule-defined group, with 95% CIs. Shaded rows "
+               "separate the feature families.")
+    with doc.show():
+        doc.table([{"Family": f, "Segment": s,
+                    **{actions[a]: _cell_text(cells.get((f, s, a))) for a in range(1, len(actions))}}
+                   for f, s in keys])
+    doc.section("Matrix 2 · k-means clusters",
+                f"k-means on the pre-treatment features, fit and read on all {segments['cluster_rows']:,} randomized "
+                "users. Cell: uplift against no coupon (95% CI).")
+    clusters = segments["clusters"]
+    groups = [f"Cluster {c['cluster']}" for c in clusters]
+    doc.figure("segments_clusters",
+               uplift_matrix([{"Group": f"Cluster {c['cluster']}", "Coupon arm": actions[int(a)],
+                               "estimate": e["effect"] * 100, "lower": e["lower"] * 100, "upper": e["upper"] * 100}
+                              for c in clusters for a, e in c["effects"].items() if e], groups, arms, height=180),
+               "Uplift of each coupon against no coupon in each k-means cluster, with 95% CIs",
+               "Uplift of each coupon against no coupon in every k-means cluster, with 95% CIs.")
+    with doc.show():
+        doc.table([{"Cluster": c["cluster"], "Users": f"{c['users']:,}",
+                    **{actions[a]: _cell_text(c["effects"].get(str(a))) for a in range(1, len(actions))}}
+                   for c in clusters])
+    doc.text("**Cluster profiles** (cluster centers; the feature values of a typical user in each cluster)")
+    doc.table([{"Cluster": c["cluster"], "Users": f"{c['users']:,}",
+                **{k.replace("_", " "): f"{round(v, 2) + 0.0:g}" for k, v in c["profile"].items()}} for c in clusters])
+
+
+def _mlflow_note(record: dict) -> str:
+    info = record.get("mlflow")
+    if not info or "error" in info:
+        return ("MLflow: this round was not logged." + (f" {info['error']}" if info else "")
+                + " Rounds started from the web app, Airflow or `--mlflow` log every candidate.")
+    return (f"MLflow: experiment **{info['experiment']}** (id {info['experiment_id']}), parent run "
+            f"`{info['parent_run_id']}`, one nested run per candidate below. Each run logs the settings and results "
+            "in this tab, read from round.json; the parent run stores round.json itself. Registered model "
+            f"**{info['model_name']}** version **{info['version']}** holds the selected "
+            f"{CANDIDATE_NAMES.get(info['selected'], label(info['selected']))}.")
+
+
+def _uplift_models(doc: Doc, ctx: Context) -> None:
     record, actions = ctx.record, ctx.actions
-    stage = record["stages"]["Estimate"]
+    models = record["stages"]["Estimate"].get("uplift_models")
+    if not models:
+        doc.note("This round was recorded before the uplift candidates were saved with their settings.")
+        return
+    used = {c["model"] for c in models["candidates"]}
+    doc.section("Candidate models")
+    doc.table([{"Model": CANDIDATE_NAMES[name], "How it works": how, "Library": library,
+                "Status": "Used" if name in used else "Not used"} for name, how, library in CANDIDATE_TABLE])
+    if "x_learner" not in used:
+        doc.text("Note: X-Learner is not used. The four arms are balanced, so its gain over the S- and T-Learner "
+                 "would be small.")
+    doc.section("Model results")
+    doc.note(_mlflow_note(record), "NOTE")
+    doc.text(f"Validation users: {models['validation_users']:,}. The test split is not used here.")
+    arm_names = " / ".join(a.removesuffix(" coupon") for a in actions[1:])
+    rows = []
+    for c in models["candidates"]:
+        v = c["validation"]
+        gap = f"{v['gap_to_best']:+.5f} ± {v['gap_se']:.5f}" + (" (best)" if c["model"] == models["selected"] else "")
+        rows.append({"Model": CANDIDATE_NAMES[c["model"]], "Validation DR loss": f"{v['dr_loss']:.5f}",
+                     "Gap to best ± SE": gap, "Within 1 SE": "Yes" if v["within_one_se"] else "No",
+                     f"Mean predicted effect ({arm_names})":
+                         " / ".join(_signed(e["mean"] * 100) for e in c["effects"].values()) + " pp"})
+    doc.table(rows)
+    share = ctx.spec["actions"][1]["probability"] if ctx.spec.get("actions") else 0.25
+    doc.text("**What the columns mean**")
+    doc.text("- **DR target.** A noisy estimate of one user's coupon effect, built from the user's actual outcome. It "
+             f"is unbiased because the arm shares are known ({share:.0%} each). For coupon k against no coupon:")
+    doc.math(r"""\Gamma_{ik} = \hat\mu_k(X_i) - \hat\mu_0(X_i)
+  + \frac{\mathbb{1}[T_i = k]\,\bigl(Y_i - \hat\mu_k(X_i)\bigr)}{SHARE}
+  - \frac{\mathbb{1}[T_i = 0]\,\bigl(Y_i - \hat\mu_0(X_i)\bigr)}{SHARE}""".replace("SHARE", f"{share:g}"))
+    doc.text(r"  $\hat\mu_k(X)$ is the predicted retention under coupon k and $\hat\mu_0(X)$ with no coupon (from the "
+             r"T-Learner, the same for every model). $\mathbb{1}[T_i = k]$ is 1 if user i got coupon k, otherwise 0. "
+             "Because the arm shares are known, a poor T-Learner fit adds noise to the targets but does not favour "
+             "the T-Learner.", raw=True)
+    doc.text(f"- **Validation DR loss.** How far the model's predicted effects are from the DR targets, averaged over "
+             f"validation users and the {len(actions) - 1} coupons. Lower is better. The level (about "
+             f"{models['candidates'][0]['validation']['dr_loss']:.2f}) is mostly noise in the targets; only the "
+             "differences between models matter.")
+    doc.math(rf"\text{{DR loss}} = \frac{{1}}{{{len(actions) - 1}n}} \sum_{{k=1}}^{{{len(actions) - 1}}} "
+             r"\sum_{i=1}^{n} \bigl(\hat\tau_k(X_i) - \Gamma_{ik}\bigr)^2")
+    doc.text(r"  $\hat\tau_k(X)$ is the model's predicted effect of coupon k.", raw=True)
+    doc.text("- **Gap to best ± SE.** This model's loss minus the lowest loss. The SE (standard error) shows how much "
+             "the gap would move with another sample of users. It compares the two models user by user:")
+    doc.math(r"""\text{Gap} = \text{loss}(\text{model}) - \text{loss}(\text{best}), \qquad
+\text{SE} = \frac{\operatorname{sd}(d_i)}{\sqrt{n}}, \quad
+d_i = \text{squared error}_i(\text{model}) - \text{squared error}_i(\text{best})""")
+    doc.text('- **Within 1 SE.** "Yes" if Gap ≤ SE. Models marked "Yes" cannot be told apart on validation data.\n\n'
+             "- **Mean predicted effect.** The model's average predicted lift in retention for each coupon, in "
+             "percentage points:")
+    doc.math(r"\text{Mean effect}_k = \frac{1}{n} \sum_{i=1}^{n} \hat\tau_k(X_i)")
+    shared = models["shared_settings"]
+    doc.text(f"Shared settings of every LightGBM model: {shared['trees']} trees, learning rate "
+             f"{shared['learning_rate']:g}, {shared['leaves']} leaves, at least {shared['min_users_per_leaf']} users "
+             f"per leaf, {shared['row_sampling']:.0%} of rows and {shared['feature_sampling']:.0%} of features per "
+             f"tree, seed {shared['seed']}. All models are fit on the {models['train_users']:,} train users.")
+    runs = (record.get("mlflow") or {}).get("candidate_runs", {})
+    tree_arm = ctx.spec.get("online", {}).get("incumbent_action", 2)
+    for c in models["candidates"]:
+        with doc.expand(CANDIDATE_NAMES[c["model"]]):
+            doc.table([{"Setting": SETTING_LABELS.get(key, key.replace("_", " ").capitalize()), "Value": value}
+                       for key, value in c["settings"].items()])
+            doc.table([{"Coupon": actions[int(arm)], "Mean": _pp(e["mean"]), "10th pct": _pp(e["p10"]),
+                        "Median": _pp(e["median"]), "90th pct": _pp(e["p90"]),
+                        "Share below zero": pct(e["share_below_zero"])} for arm, e in c["effects"].items()])
+            if c["model"] == "s_learner" and all(abs(e["median"]) < 1e-12 for e in c["effects"].values()):
+                doc.text("The model almost never splits on the coupon arm, so it predicts close to zero effect for "
+                         "most users.")
+            rules = record["stages"]["Estimate"].get("uplift_tree_rules")
+            if c["model"] == "uplift_tree" and rules:
+                doc.text(f"Tree rules, {actions[tree_arm]} vs no coupon:")
+                doc.text(f"```text\n{rules.strip()}\n```", raw=True)
+            doc.text(f"MLflow run: `{runs[c['model']]}`." if c["model"] in runs else "MLflow run: not logged.")
+
+
+def estimate(doc: Doc, ctx: Context) -> None:
+    stage = ctx.record["stages"]["Estimate"]
     splits = stage["splits"]
     doc.text(f"Randomized users from the main experiment are split 60/20/20: {splits['train']:,} train, "
              f"{splits['validation']:,} validation (model selection) and {splits['test']:,} test (stage 5 only).")
-    doc.tab("4.1 Prediction baseline")
-    base = stage.get("prediction_baseline")
-    if base:
-        doc.text("A control-only LightGBM model predicts who orders without a coupon. It answers who is likely to "
-                 "order, not who a coupon changes.")
-        doc.metrics([("Held-out control users", f"{base['rows']:,}"), ("ROC AUC", f"{base['auc']:.3f}"),
-                     ("LogLoss", f"{base['log_loss']:.3f}"), ("Primary outcome without treatment", pct(base["base_rate"]))])
-        deciles = pd.DataFrame(base["deciles"])
-        doc.figure_row([("baseline_roc", roc_chart({"Control outcome model": base["roc"]}), "ROC curve of the control outcome model"),
-                        ("baseline_deciles", identity_scatter(deciles, "predicted", "observed", "Predicted primary outcome",
-                                                              "Observed primary outcome"),
-                         "Predicted against observed primary outcome by decile")],
-                       "Left: ROC curve of the control outcome model. Right: predicted against observed primary outcome "
-                       "in each score decile of held-out control users.")
-    doc.tab("4.1 Segment uplift")
-    segments = stage.get("segments")
-    if segments:
-        doc.text("Uplift inside groups defined before treatment. Rule segments use every randomized user; k-means "
-                 "clusters are fit on train and read on held-out users. "
-                 f"{segments['note']} Family of {segments['family_size']} comparisons, adjusted α = "
-                 f"{segments['adjusted_alpha']:.4f}.")
-        for arm in doc.options(*_arm_options(ctx, 2)):
-            rows = [row for row in segments["rules"] if row["arm"] == arm]
-            doc.table([{"Family": r["family"], "Segment": r["segment"],
-                        "No coupon": f"{r['orders_control']:,} / {r['n_control']:,} ({r['orders_control'] / r['n_control']:.1%})",
-                        actions[arm]: f"{r['orders_arm']:,} / {r['n_arm']:,} ({r['orders_arm'] / r['n_arm']:.1%})",
-                        "Uplift": pp(r["effect"]), "95% CI": f"{r['lower'] * 100:+.2f} to {r['upper'] * 100:+.2f}",
-                        "Adjusted CI": f"{r['adj_lower'] * 100:+.2f} to {r['adj_upper'] * 100:+.2f}",
-                        "Sparse": "Yes" if r["sparse"] else ""} for r in rows], f"segments_arm{arm}")
-            doc.figure(f"segments_arm{arm}",
-                       error_bars([{"Segment": f"{r['family'].split(' (')[0]}: {r['segment']}", "estimate": r["effect"],
-                                    "lower": r["lower"], "upper": r["upper"]} for r in rows], "Segment",
-                                  "Uplift (probability)"),
-                       f"Segment uplift of {actions[arm]} with 95% intervals",
-                       f"Uplift of {actions[arm]} against no coupon in each rule segment, with 95% intervals.")
-        doc.section("k-means clusters", f"Read on {segments['cluster_rows']:,} held-out users. Profiles are cluster centers.")
-        rows = []
-        for c in segments["clusters"]:
-            row = {"Cluster": c["cluster"], "Users": c["users"],
-                   **{k.replace("_", " "): round(v, 2) for k, v in c["profile"].items()}}
-            for arm in range(1, len(actions)):
-                effect = c["effects"].get(str(arm))
-                row[f"Uplift · {actions[arm]}"] = pp(effect["effect"]) if effect else "—"
-                row[f"95% CI · {actions[arm]}"] = (f"{effect['lower'] * 100:+.2f} to {effect['upper'] * 100:+.2f}"
-                                                   if effect else "—")
-            rows.append(row)
-        doc.table(rows, "clusters")
-    doc.tab("4.2 ML uplift models")
-    selection = record["model_selection"]
-    doc.verdict(True, f"Selected model · {label(selection['selected'])}", _selection_reason(record))
-    doc.section("Why these candidates", "Uplift System Notes section 3.2: choose by data situation.")
-    doc.table([{"Data situation": "Randomized experiment with known 25% arm shares",
-                "Implication": "Propensities are known, so DR targets and X-Learner weights use design values."},
-               {"Data situation": "Balanced arms (about 7,100 train users each)",
-                "Implication": "S- and T-Learners are reasonable baselines; X-Learner's imbalance advantage is small."},
-               {"Data situation": "Binary primary outcome, small effects (1–5 pp), 10 features",
-                "Implication": "Strong regularization; tree ensembles and an honest causal forest for nonlinear effects."},
-               {"Data situation": "Operations wants readable rules",
-                "Implication": "An honest uplift tree gives segment rules; H2O's uplift forest is an independent check."}])
-    doc.section("Candidates and validation loss",
-                "Selection metric: mean squared distance to doubly robust (DR) targets on validation users, over the "
-                "three coupon arms. Lower is better. The test split is not used here.")
-    best_loss = min(selection["validation_dr_loss"].values())
-    rows = []
-    for name, loss in sorted(selection["validation_dr_loss"].items(), key=lambda item: item[1]):
-        paired = selection.get("paired_vs_best", {}).get(name, {"difference": loss - best_loss, "se": 0.0})
-        rows.append({"Model": label(name), "How it works": DESCRIPTIONS.get(name, ""),
-                     "Validation DR loss": f"{loss:.5f}",
-                     "Gap to best ± SE": f"{paired['difference']:+.5f} ± {paired['se']:.5f}",
-                     "Within 1 SE": "Yes" if name in selection.get("within_one_se", []) else "",
-                     "Servable": "Yes" if name in selection.get("servable", [name]) else "Offline only",
-                     "Selected": "✓" if name == selection["selected"] else ""})
-    doc.table(rows)
-    if stage.get("uplift_tree_rules"):
-        doc.details("Uplift tree rules (15% coupon vs no coupon)", stage["uplift_tree_rules"])
-    doc.tab("Effect distribution")
-    dist = stage.get("effect_distribution")
-    if dist:
-        doc.text(f"Predicted effect of each coupon for held-out users, from the selected model "
-                 f"({label(dist['model'])}). These are model predictions; stage 5 checks them against randomized outcomes.")
-        doc.table([{"Arm": actions[int(arm)], "Mean": pp(item["mean"]), "10th pct": pp(item["p10"]),
-                    "Median": pp(item["median"]), "90th pct": pp(item["p90"]),
-                    "Share below zero": pct(item["share_negative"]),
-                    "Simulator true mean": pp(item.get("true_mean")),
-                    "Forest median CI width": pp(item.get("forest_interval_width"))} for arm, item in dist["arms"].items()])
-        doc.figure("effect_distribution",
-                   histogram(dist["edges"], {actions[int(arm)]: item["histogram"] for arm, item in dist["arms"].items()},
-                             "Predicted uplift (probability)", ".0%"),
-                   "Distribution of predicted uplift by coupon arm",
-                   "Share of held-out users at each level of predicted uplift, for every coupon arm.")
-        doc.section("Average predicted uplift by segment")
-        doc.table([{"Family": row["family"], "Segment": row["segment"], "Users": row["users"],
-                    **{actions[int(arm)]: pp(row[arm]) for arm in ("1", "2", "3")}} for row in dist["by_segment"]],
-                  "uplift_by_segment")
-    doc.tab("MLflow and H2O")
-    mlflow_section(doc, ctx)
-    h2o = stage.get("h2o", {})
-    doc.section("H2O uplift random forest")
-    if h2o.get("status") == "fitted":
-        result = record["evaluation"]["models"].get("h2o_uplift_forest", {})
-        doc.text(f"Fitted with H2O {h2o['version']} in {h2o['seconds']} s ({h2o['settings']}). H2O's forest takes a "
-                 "binary treatment, so one forest is fit per coupon arm against no coupon. Its predictions enter "
-                 "validation selection and the stage 5 scorecard; serving would need its MOJO and Java, so the "
-                 "Python policy service does not use it.")
-        if result:
-            doc.metrics([("Validation DR loss", f"{record['model_selection']['validation_dr_loss']['h2o_uplift_forest']:.5f}"),
-                         ("Test Qini", f"{result['qini']:+.5f}"), ("Test AUUC", f"{result['auuc']:.5f}"),
-                         ("PEHE", f"{result['pehe']:.4f}" if result.get("pehe") is not None else "—")])
-    else:
-        doc.note(f"H2O was not run: {h2o.get('reason', 'not recorded for this round')}.")
-
-
-def mlflow_section(doc: Doc, ctx: Context) -> None:
-    record = ctx.record
-    doc.section("MLflow tracking")
-    info = record.get("mlflow")
-    if not info or "error" in (info or {}):
-        doc.note("This round was not logged to MLflow." + (f" {info['error']}" if info else "")
-                 + " Rounds started from the web app, Airflow or `--mlflow` log every candidate.")
-        return
-    doc.text(f"Experiment **{info['experiment']}** (id {info['experiment_id']}). One parent run for the round and one "
-             f"nested run per candidate. Registered model **{info['model_name']}** version **{info['version']}** "
-             f"holds the selected {label(info['selected'])}.")
-    doc.table([{"Run": "Round (parent)", "Run ID": info["parent_run_id"]}]
-              + [{"Run": label(name), "Run ID": run} for name, run in info["candidate_runs"].items()])
-    # The values the round logged for each candidate (ml_workflow._mlflow), read from round.json.
-    selection, models = record["model_selection"], record["evaluation"]["models"]
-    best = min(selection["validation_dr_loss"].values())
-    rows = []
-    for name, loss in selection["validation_dr_loss"].items():
-        result = models.get(name, {})
-        gap = selection.get("paired_vs_best", {}).get(name, {}).get("difference", loss - best)
-        rows.append({"Learner": label(name), "Selected": "✓" if name == selection["selected"] else "",
-                     "validation_dr_loss": f"{loss:.5f}", "validation_dr_loss_minus_best": f"{gap:.5f}",
-                     **{f"test_{key}": "—" if result.get(key) is None else f"{result[key]:.5f}"
-                        for key in ("qini", "auuc", "rate_autoc", "factual_auc", "factual_log_loss", "pehe")}})
-    doc.table(rows)
-    doc.caption("Metrics logged to MLflow for each candidate. Open the MLflow UI: "
-                f"`.venv\\Scripts\\mlflow ui --backend-store-uri {info['tracking_uri']}` then visit http://127.0.0.1:5000.")
+    doc.tab("Prediction baseline")
+    _prediction_baseline(doc, ctx)
+    doc.tab("Segment uplift")
+    _segment_uplift(doc, ctx)
+    doc.tab("Machine learning uplift model")
+    _uplift_models(doc, ctx)
 
 
 # Stage 5 · Evaluate ----------------------------------------------------------------------------

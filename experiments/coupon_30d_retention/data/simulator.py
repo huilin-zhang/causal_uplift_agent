@@ -25,6 +25,7 @@ DEVICE_CATEGORIES = (np.array(["ios_app", "android_app", "mobile_web", "desktop_
 DELIVERY_FEES = (np.array([0.0, 1.99, 2.99, 3.99, 4.99]), [0.10, 0.20, 0.30, 0.25, 0.15])
 ITEM_CATEGORIES, ITEM_WEIGHTS = np.array(["main", "side", "drink", "dessert"]), np.array([3.0, 1.2, 0.8, 1.0])
 EXTRA_CAMPAIGN_ORDERS = 0.16  # mean number of further completed orders by a customer who orders during the campaign
+HISTORY_STREAM = 9  # key of the order-history random stream, [seed, 0, 9]; no other stream uses it
 SPLIT_HOURS = 672  # post-campaign orders are drawn in spans that end at 28 days and at the end of the 30-day window
 # Columns the plan may name as `primary_column` / `long_column`, and the window (hours after assignment past the
 # campaign) each needs before it is complete.
@@ -146,6 +147,86 @@ class CouponSimulator:
                 "Account under fraud or payment review": int(rng.binomial(n, 0.004)),
                 "Outside supported delivery regions": int(rng.binomial(n, 0.012)),
                 "Active in another coupon experiment": int(rng.binomial(n, 0.018))}
+
+    def history(self, snapshot: pd.DataFrame, seed: int, cutoff: pd.Timestamp,
+                activity_at: tuple[pd.Timestamp, ...] = ()) -> dict[str, pd.DataFrame]:
+        """Completed orders before the snapshot cutoff, back-filled so the snapshot's order counts hold exactly.
+
+        The snapshot draws counts (orders_7d ⊂ orders_28d ⊂ orders_90d ⊂ lifetime_orders) and a recency band
+        but no order times. This places each count's orders at uniform times inside its band, the most recent
+        one on the snapshot's order_recency_days, and never before signup. It uses its own random stream, so
+        no other column or table changes. Returns the order log, the users (signup time, member) and the
+        app-activity counts (active_days_7d) at the cutoff and at each time in `activity_at`.
+        See data_generation.md, "Order history before the campaign".
+        """
+        rng = np.random.default_rng([seed, 0, HISTORY_STREAM])
+        n = len(snapshot)
+        users = snapshot["user_id"].to_numpy()
+        o7, o28, o90 = (snapshot[c].to_numpy().astype(int) for c in ("orders_7d", "orders_28d", "orders_90d"))
+        older = snapshot["lifetime_orders"].to_numpy().astype(int) - o90
+        recency = snapshot["order_recency_days"].to_numpy().astype(float)
+        signup = snapshot["account_days"].to_numpy().astype(float)
+        # Bands in days before the cutoff: (0, 7], (7, 28], (28, 90] and older. Orders stay after signup; a user
+        # whose older orders cannot fit (account under 90 days) is given 90–120 days, and signup moves back below.
+        counts = np.stack([o7, o28 - o7, o90 - o28, older], axis=1)
+        low = np.array([0.0, 7.0, 28.0, 90.0])
+        high = np.stack([np.full(n, 7.0), np.full(n, 28.0), np.clip(signup, 28, 90),
+                         np.where(signup > 90, signup, 120.0)], axis=1)
+        has = counts[:, :3] > 0
+        anchor_band = np.where(has.any(axis=1), has.argmax(axis=1), -1)
+        anchor_age = recency - rng.random(n)  # in (recency − 1, recency], so the recency in days is exact
+        owners, ages = [], []
+        for band in range(4):
+            idx = np.repeat(np.arange(n), counts[:, band])
+            anchored = anchor_band[idx] == band
+            first = anchored & np.r_[True, idx[1:] != idx[:-1]]
+            lo = np.where(anchored, anchor_age[idx], low[band])
+            hi = np.maximum(high[idx, band], lo)
+            age = np.where(first, anchor_age[idx], lo + rng.random(len(idx)) * (hi - lo))
+            owners.append(idx)
+            ages.append(age)
+        owner, age = np.concatenate(owners), np.concatenate(ages)
+        oldest = np.zeros(n)
+        np.maximum.at(oldest, owner, age)
+        signup_days = np.maximum(signup, np.floor(oldest) + 1)  # moved back only when an order predates signup
+        # Order attributes from the user's own levels; users without a 90-day average get a typical spend.
+        mean = snapshot["subtotal_mean_90d"].to_numpy()
+        spend = np.where(mean > 0, mean, np.clip(rng.normal(28, 9, n), 9, 55))
+        coupon_p = snapshot["coupon_order_share_28d"].to_numpy()
+        coupon_p = np.where(coupon_p > 0, coupon_p, rng.beta(2, 5, n))
+        hit_p = snapshot["threshold_hit_share"].to_numpy()
+        hit_p = np.where(hit_p > 0, hit_p, rng.beta(3, 5, n))
+        m = len(owner)
+        subtotal = np.clip(rng.normal(spend[owner], 0.2 * spend[owner]), 0.5 * spend[owner], 2 * spend[owner]).round(2)
+        completed = (cutoff - pd.to_timedelta(age, unit="D")).floor("s")
+        log = pd.DataFrame({"user_id": users[owner], "order_completed_time": completed,
+                            "order_subtotal_usd": subtotal, "coupon_used": rng.random(m) < coupon_p[owner],
+                            "threshold_hit": rng.random(m) < hit_p[owner]})
+        log["order_placed_time"] = log["order_completed_time"] - pd.to_timedelta(rng.uniform(25, 60, m), unit="min").floor("s")
+        log = log.sort_values(["user_id", "order_completed_time"], kind="stable").reset_index(drop=True)
+        # History ids count down from <user_id>999, so they never meet the campaign ids, which count up from 000.
+        log.insert(0, "order_id", log["user_id"] * 1000 + 999 - log.groupby("user_id").cumcount())
+        log["order_status"], log["is_qualifying_order"] = "completed", True
+        log["record_available_time"] = log["order_completed_time"] + pd.Timedelta(hours=24)
+        people = pd.DataFrame({"user_id": users, "signup_time": cutoff - pd.to_timedelta(signup_days, unit="D"),
+                               "member": snapshot["member"].to_numpy()})
+        # App activity at earlier times: the days with an order in the 7 days before, or a fresh lifecycle draw if
+        # larger. It uses the cutoff's lifecycle, which is known only at the cutoff (stated in data_generation.md).
+        life = snapshot["lifecycle"].to_numpy()
+        p_active = np.where(life == "new", 0.44, np.where(life == "dormant", 0.22, 0.58))
+        activity = [pd.DataFrame({"user_id": users, "activity_time": cutoff,
+                                  "active_days_7d": snapshot["active_days_7d"].to_numpy()})]
+        for at in activity_at:
+            lag = (cutoff - at) / pd.Timedelta(days=1)
+            before = age - lag
+            recent = (before > 0) & (before <= 7)
+            days = pd.Series(np.floor(before[recent])).groupby(owner[recent]).nunique()
+            order_days = np.zeros(n, dtype=int)
+            order_days[days.index.to_numpy()] = days.to_numpy()
+            drawn = rng.binomial(7, p_active)
+            activity.append(pd.DataFrame({"user_id": users, "activity_time": at,
+                                          "active_days_7d": np.where(signup_days > lag, np.maximum(order_days, drawn), 0)}))
+        return {"orders": log, "users": people, "activity": pd.concat(activity, ignore_index=True)}
 
     def limits(self, snapshot: pd.DataFrame) -> np.ndarray:
         spend = average_spend(snapshot)

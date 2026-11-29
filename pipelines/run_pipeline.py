@@ -10,8 +10,8 @@ about an experiment or a run. Examples, from agent/:
     python -m pipelines.run_pipeline list
     python -m pipelines.run_pipeline run coupon_30d_retention
     python -m pipelines.run_pipeline verify coupon_30d_retention run-20261125T101500Z
-    python -m pipelines.run_pipeline rebuild-reports coupon_30d_retention run003
-    python -m pipelines.run_pipeline export-html coupon_30d_retention run003
+    python -m pipelines.run_pipeline rebuild-reports coupon_30d_retention run004
+    python -m pipelines.run_pipeline export-html coupon_30d_retention run004
     python -m pipelines.run_pipeline ask "Why was the decision hold?" --experiment coupon_30d_retention
 """
 

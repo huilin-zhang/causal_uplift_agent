@@ -15,6 +15,7 @@ All numbers below are read from `simulator.py` and the pipeline code. `S` is the
 | Pipeline step | Simulator call | Users | Seed | Saved as (in `data/<release>/`) |
 |---|---|---|---|---|
 | ETL | `snapshot("first")` | `first_users` (50,000) | S | `first_snapshot.parquet` |
+| ETL | `history()` on the first cohort | same users | S, stream `[S, 0, 9]` | `first_history_orders`, `first_history_users`, `first_history_activity` |
 | ETL | `snapshot("online")` | `online.users` (240,000) | S+105 | `online_snapshot.parquet` |
 | ETL | `screening()` | counts only | S+1 | in the ETL and Treatment reports |
 | Treatment | `observe()` on the first cohort | same users | S+3 | `first_assignments`, `first_delivery`, `first_outcomes`, `first_orders`, `first_order_items`, `first_support_tickets` |
@@ -56,13 +57,13 @@ names is complete.
 ## Dates in one round
 
 - `first_at`: first assignment (the `--first-at` argument). The campaign starts at assignment and lasts
-  `campaign_hours` (7 days). `plan.yaml` sets `campaign_start_date: 2026-02-01` and
-  `city_time_zone: America/New_York`, so the campaign runs from 2026-02-01 to 2026-02-07 in the city. The website
-  and `run_pipeline run` start the round at local midnight of that date (2026-02-01T05:00:00Z) unless
+  `campaign_hours` (7 days). `plan.yaml` sets `campaign_start_date: 2026-03-01` and
+  `city_time_zone: America/New_York`, so the campaign runs from 2026-03-01 to 2026-03-07 in the city. The website
+  and `run_pipeline run` start the round at local midnight of that date (2026-03-01T05:00:00Z) unless
   `--first-at` names another time. Any other date only moves the calendar.
 - First read: `first_at` + 67 days (`long_hours`) + 24 hours (`label_lag_hours`), when both labels are mature.
-- `online_at`: the local midnight that opens the day after the first read (2026-04-11 for the plan's dates). The
-  online cohort's features are frozen at this time, and its 7-day campaign runs 2026-04-11 to 2026-04-17.
+- `online_at`: the local midnight that opens the day after the first read (2026-05-09 for the plan's dates). The
+  online cohort's features are frozen at this time, and its 7-day campaign runs 2026-05-09 to 2026-05-15.
 - Early online read: `online_at` + 37 days + 24 hours, when the primary outcome is mature and the long-window
   guardrail is still pending.
 - Final read: `online_at` + 67 days + 24 hours.
@@ -105,7 +106,7 @@ Each user gets a lifecycle type first, and the other columns depend on it.
 | `prior_support_ticket_count` | Poisson(0.02 + 0.04 × `lifetime_orders`) |
 | `snapshot_time` | the cutoff |
 | `campaign_start_time`, `campaign_end_time` | the cutoff, and the cutoff + 7 days (end not included) |
-| `campaign_window` | first and last local campaign dates, e.g. `2026-02-01/2026-02-07` |
+| `campaign_window` | first and last local campaign dates, e.g. `2026-03-01/2026-03-07` |
 | `city_time_zone` | `America/New_York` (assumed; the plan names no city) |
 
 The columns from `signup_channel` to `prior_support_ticket_count` come from a second random stream, so adding them
@@ -115,6 +116,53 @@ did not change any of the earlier columns. The model features are the ten listed
 `screening()` returns made-up counts of users removed before the snapshot: opted out of promotions 3.1%, fraud or
 payment review 0.4%, outside delivery regions 1.2%, active in another coupon experiment 1.8%. These users are
 not modeled.
+
+## Order history before the campaign
+
+The prediction baseline (stage 4.1) is trained on a week before the campaign, so it needs orders from before the
+cutoff. The snapshot only has counts, so `history()` back-fills a log of completed orders for the first cohort that
+keeps those counts exactly. It uses its own random stream (`[S, 0, 9]`), so no other column or table changes.
+
+- Bands, in days before the cutoff C: `orders_7d` orders fall in (0, 7], `orders_28d − orders_7d` in (7, 28],
+  `orders_90d − orders_28d` in (28, 90], and `lifetime_orders − orders_90d` from day 90 back to signup. Times are
+  uniform inside a band. This is the exact conditional distribution if a user's order rate is constant within the
+  band.
+- The most recent order lands on day `order_recency_days`, so the recency rebuilt from the log matches the snapshot.
+- No order falls before signup. Days 28–90 are cut at signup. When a user's older orders cannot fit (an account
+  under 90 days old with orders older than 90 days), they fall on days 90–120 and the signup date moves back to
+  just before the oldest order. In the 2026-03-01 draw this happens for 1,516 of 50,000 users.
+- Each order gets a subtotal of Normal(average spend, 0.2 × average spend), clipped to 0.5–2 times it (users with
+  no 90-day average draw a spend from Normal(28, 9), clipped to $9–$55). It also gets a coupon flag
+  (probability `coupon_order_share_28d`, or Beta(2, 5) when that is 0) and a threshold flag (probability
+  `threshold_hit_share`, or Beta(3, 5)). Completion times are whole seconds; the order is placed 25–60 minutes
+  earlier.
+- History order ids count down from `<user_id>999`, so they never meet the campaign order ids, which count up
+  from `<user_id>000`.
+- App activity (`active_days_7d`) is not an order, so it is drawn. At C it is the snapshot value. At each earlier
+  time the pipeline asks for (the label-week start H), it is the number of days with an order in the 7 days
+  before, or a fresh Binomial(7, p) draw by lifecycle if that is larger. That uses the lifecycle known at C, which
+  is a small use of later information. Users who signed up after H get 0.
+- `member` is the snapshot value at every time; users who had not signed up get 0.
+
+The pipeline (`app/agents/estimate_baseline.py`) rebuilds the ten plan features from this log at any time:
+order counts in 7, 28 and 90 days, lifetime orders, recency (capped at 91), the 90-day median subtotal, the 90-day
+threshold share and the 28-day coupon share. At C, the counts, recency, lifetime orders, activity and membership
+match the snapshot exactly (a test checks this). The median subtotal and the two shares come from the per-order
+draws, so they track the snapshot's values without equalling them. In the 2026-02-01 draw their correlations with
+the snapshot were 0.97, 0.71 and 0.67.
+
+Limits: before the cutoff, Y depends only on these counts and where the orders fall. `member` and `active_days_7d`
+change the campaign outcome (see the planted response below), but they have no effect on orders before the
+campaign. A model trained on the pre-campaign week can only learn from the order history.
+
+| Table | Columns |
+|---|---|
+| `first_history_orders` | `order_id`, `user_id`, `order_placed_time`, `order_completed_time`, `order_subtotal_usd`, `coupon_used`, `threshold_hit`, `order_status` (`completed`), `is_qualifying_order`, `record_available_time` |
+| `first_history_users` | `user_id`, `signup_time`, `member` |
+| `first_history_activity` | `user_id`, `activity_time`, `active_days_7d` |
+
+The pipeline also saves `baseline_training.parquet` (features at H, the label `y`, and the split) and
+`baseline_scores.parquet` (`user_id`, `score` on the features at C, and `baseline_chosen`).
 
 ## Coupon terms
 

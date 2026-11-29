@@ -14,7 +14,7 @@ A food delivery app plans to test a coupon campaign with 50,000 eligible custome
 
 **Coupon**
 
-- The coupon campaign runs for seven days, from 2026-02-01 to 2026-02-07
+- The coupon campaign runs for seven days, from 2026-03-01 to 2026-03-07
   (city time, from midnight at the start of the first day to midnight at the end of the last).
 - Single-use discount = 5%, 15%, or 25% of the customer's average historical spend per order.
 - If the customer has no order history, use $25 as their average spend per order.
@@ -176,14 +176,14 @@ Report each applicable metric separately for each experiment arm.
 
 | Setting | Value |
 |---|---|
-| Campaign dates (`campaign_start_date`) | 2026-02-01 to 2026-02-07 (7 days) |
+| Campaign dates (`campaign_start_date`) | 2026-03-01 to 2026-03-07 (7 days) |
 | City time zone (`city_time_zone`) | America/New_York |
-| First assignment and feature snapshot cutoff | 2026-02-01 00:00 city time (2026-02-01 05:00 UTC). Features use only data from before 2026-02-01. |
-| First read (primary and long-window labels mature) | 2026-04-10 |
-| Online policy test assignment and snapshot cutoff | 2026-04-11 00:00 city time; its campaign runs 2026-04-11 to 2026-04-17 |
-| Online policy test final read | 2026-06-18 |
-| Refreshed snapshot cutoff | 2026-06-19 00:00 city time |
-| First monitoring cohort cutoff | 2026-06-26 00:00 city time, then every 7 days for 6 weeks |
+| First assignment and feature snapshot cutoff | 2026-03-01 00:00 city time (2026-03-01 05:00 UTC). Features use only data from before 2026-03-01. |
+| First read (primary and long-window labels mature) | 2026-05-08 |
+| Online policy test assignment and snapshot cutoff | 2026-05-09 00:00 city time; its campaign runs 2026-05-09 to 2026-05-15 |
+| Online policy test final read | 2026-07-16 |
+| Refreshed snapshot cutoff | 2026-07-17 00:00 city time |
+| First monitoring cohort cutoff | 2026-07-24 00:00 city time, then every 7 days for 6 weeks |
 
 ### 5.4 Sizes and design
 

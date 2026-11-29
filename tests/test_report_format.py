@@ -54,6 +54,32 @@ def test_writer_and_parser_agree():
     assert gate == ["FAIL", "BOX", "DETAILS", "WARNING"]
 
 
+def test_show_and_expand_groups_hold_their_blocks():
+    doc = Doc("04_estimate")
+    doc.title("Step 4 · Estimate · exp · run001")
+    doc.text("Source.")
+    doc.tab("Segment uplift")
+    doc.figure("segments_strata", _chart(), "Matrix", "Uplift with 95% CIs.")
+    with doc.show():
+        doc.table([{"Segment": "Low", "5% coupon": "**+1.20 pp (+0.10 to +2.30)**"}])
+    with doc.expand("T-Learner"):
+        doc.table([{"Setting": "Trees", "Value": "120"}])
+        doc.text("```text\n|--- x <= 1\n```", raw=True)
+    with doc.expand("S-Learner"):
+        doc.text("MLflow run: not logged.")
+    doc.text("After the groups.")
+    page = parse(doc.files()["04_estimate.md"].decode("utf-8"))
+    blocks = page.tabs[0][1]
+    assert [b.kind for b in blocks] == ["figures", "caption", "options", "options", "options", "text"]
+    show, first, second = blocks[2:5]
+    assert (show.title, show.items[0].label) == ("Show", "Show table values")
+    assert show.items[0].blocks[0].rows[1][1] == "**+1.20 pp (+0.10 to +2.30)**"
+    assert [(b.title, b.items[0].label) for b in (first, second)] == [("Expand", "T-Learner"), ("Expand", "S-Learner")]
+    assert [b.kind for b in first.items[0].blocks] == ["table", "code"]
+    with pytest.raises(ValueError, match="inside another group"):
+        parse("# T\n\nSource.\n\n#### Show: a\n\nx\n\n#### Option: b\n\ny\n")
+
+
 def test_dollars_and_pipes_are_escaped_and_read_back():
     files = _doc().files()
     text = files["05_evaluate.md"].decode("utf-8")
