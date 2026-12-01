@@ -39,7 +39,6 @@ data/external/
 archive/
 tests/
 evals/
-docs/uidesign/
-docs/assets/
+docs/.git/
 docs/manual/
 docs/tools/

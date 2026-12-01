@@ -5,7 +5,7 @@
 | 主记录 | 关联内容 |
 |---|---|
 | 负责人 | Huilin Zhang |
-| 公共方法 | [随机实验与多臂 uplift 分析框架](../../docs/analysis_framework/randomized_experiments_and_multi_arm_uplift.md)，v1.0 |
+| 公共方法 | [随机实验与多臂 uplift 分析框架](../../../app_design/analysis_framework/archive/randomized_experiments_and_multi_arm_uplift.md)，v1.0 |
 | 生命周期文件 | [数据与实施](02_implementation_and_rollout.md)、[实验结果](03_experiment_results.md)、[政策结论与收尾](04_decision_and_cleanup.md) |
 | 模板与来源 | [四文件模板说明](../_template/README.md)，v1.0 |
 

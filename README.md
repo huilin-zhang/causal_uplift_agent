@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/assets/readme-banner.svg" alt="Causal Uplift Agent: identify the customers an offer can help, review the policy, and approve outreach." width="100%">
+<img src=".github/assets/readme-banner.svg" alt="Causal Uplift Agent: identify the customers an offer can help, review the policy, and approve outreach." width="100%">
 
 # Causal Uplift Lab
 
@@ -24,10 +24,10 @@
 - This project splits that work into two layers:
   - The **ML pipeline** runs one round of causal analysis, from treatment data to a tested and monitored policy.
   - The **LLM layer** reports on each round and answers questions about the system, using a memory of past rounds.
-- Each stage follows the [Uplift Analysis Pipeline](docs/analysis_framework/uplift_analysis_pipeline.md), which gives the inputs, checks, example reports, and formulas for every stage.
+- Each stage follows the Uplift Analysis Pipeline, a method guide that gives the inputs, checks, example reports, and formulas for every stage. It is kept in a local-only design folder and is not published in this repository.
 - Current status:
   - The runnable demo uses a built-in simulator and a single promotion treatment.
-  - `app/agents` holds the two-layer round system. The earlier eight-role campaign agent graph is archived in `archive/agents_archive/`.
+  - `app/agents` holds the two-layer round system. The earlier eight-role campaign agent graph is archived outside this repository.
 
 <!-- growth-overview:start -->
 
@@ -159,16 +159,6 @@ Airflow retries a failed task once after 10 minutes, runs one round at a time, a
 - **Report**: writes a readable report for each round from the Record step's record. Creates no new effect estimates.
 - **Explain** (Q&A and round memory): answers read-only questions, using round records, reports, and the round memory. It stores a summary of each past round and passes reusable lessons to the next round, so known failures are not repeated.
 
-### LLM-assisted development and operations
-
-LLM agents can help the team improve and operate this workflow by:
-
-- Proposing candidate features, estimators, policy rules, and experiment plans.
-- Critiquing candidates for uplift-specific risks such as leakage, immature labels, weak overlap, or interference.
-- Running and comparing candidates with the same fixed evaluation protocol.
-- Helping analysts investigate monitoring alerts and prepare promotion evidence.
-
-Agents can propose and explain. Validated evaluators and human approval decide whether a candidate is promoted or a policy is released.
 
 <!-- growth-overview:end -->
 
@@ -180,7 +170,7 @@ app/
 ├── agents      round system: one file per pipeline step (etl, treatment_*, diagnose, estimate_*, evaluate_*,
 │               policy, budget_optimize, online_test, record, monitor, report, explain*) and ml_workflow, which runs them
 ├── services    API dependencies and scoring, SQL, knowledge, memory, model registry
-├── llm         LLM-layer plugins; RAG over docs/tech knowledge and experiments/ is built in (llm.plugins in configs/base.yaml)
+├── llm         LLM-layer plugins; RAG over docs/tech knowledge (local only) and experiments/ is built in (llm.plugins in configs/base.yaml)
 ├── data        simulation, SQLite store, public dataset loaders
 ├── api         FastAPI service
 └── ui          Streamlit dashboard
@@ -190,10 +180,8 @@ experiments/    one folder per experiment, created from _template (see experimen
 pipelines/      run_pipeline: create an experiment, render its plan, run, verify, ask the LLM layer,
                 promote or roll back; quality gates
 configs/        system settings and simulation parameters
-docs/           knowledge cards for retrieval, analysis framework
+docs/           local only, not in this repository: knowledge cards for retrieval and figure scripts
 infra/          Dockerfile, Airflow DAG
-archive/        archived experiments, the earlier campaign agent graph (agents_archive/), the churn
-                benchmark pipeline (run_pipeline_archive.py), the agent files before the split, and old rounds
 ```
 
 ## License

@@ -8,7 +8,14 @@ import pytest
 from app.agents.catalog import create_experiment, plan_path, registry
 from app.agents.contracts import load_spec, round_dates
 from app.agents.plan_doc import write_plan_doc
-from app.agents.record import build_directory, data_folder, list_releases, next_release, release_folder, write_json
+from app.agents.record import (
+    build_directory,
+    data_folder,
+    list_releases,
+    next_release,
+    release_folder,
+    write_json,
+)
 from app.core.config import ROOT
 from app.llm.rag import documents
 from app.services.knowledge import KnowledgeBase

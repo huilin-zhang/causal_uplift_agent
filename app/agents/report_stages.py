@@ -1,9 +1,9 @@
 """Report · the stage reports of a round, one builder per pipeline step.
 
 Each builder writes the same sections, in the same order, as the stage page of the web app, because the
-web app now draws these files and nothing else (docs/analysis_framework/report_files_plan.md). An
+web app now draws these files and nothing else (../app_design/analysis_framework/report_files_plan.md, local only). An
 interactive control becomes an option group that holds every choice, so the file shows all of them.
-Section numbers follow docs/analysis_framework/uplift_analysis_pipeline.md.
+Section numbers follow ../app_design/analysis_framework/uplift_analysis_pipeline.md (local only).
 """
 
 from __future__ import annotations

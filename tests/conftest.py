@@ -1,9 +1,10 @@
-"""Shared fixtures. `pipeline_env` runs a small end-to-end pipeline once per
-test session in a temporary folder; API, agent, and registry tests use it."""
+"""Shared fixtures. `empty_artifacts` points the settings at an empty temporary
+artifacts folder, so the API tests start with no trained model."""
 
 from __future__ import annotations
 
 import os
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -11,6 +12,19 @@ import pytest
 
 from app.core.config import get_settings, reset_settings
 from app.data.simulate import feature_matrix, simulate
+
+
+def pytest_collection_modifyitems(config, items):
+    """Skip `knowledge` tests when the knowledge cards are absent.
+
+    docs/ is kept local and is not in the public repo, so a fresh clone (and CI) has no cards to search.
+    """
+    if Path(get_settings()["paths"]["knowledge"][0]).is_dir():
+        return
+    skip = pytest.mark.skip(reason="docs/tech knowledge is local-only and not in this checkout")
+    for item in items:
+        if "knowledge" in item.keywords:
+            item.add_marker(skip)
 
 
 @pytest.fixture(scope="session")
@@ -34,22 +48,14 @@ def rct_x(rct) -> pd.DataFrame:
 
 
 @pytest.fixture(scope="session")
-def pipeline_env(tmp_path_factory):
+def empty_artifacts(tmp_path_factory):
+    """Settings that point at an empty artifacts folder, so the API starts with no trained model."""
     folder = tmp_path_factory.mktemp("artifacts")
-    env = {"UPLIFT_ARTIFACTS": str(folder), "UPLIFT_N": "20000", "UPLIFT_DRAWS": "1",
-           "UPLIFT_TREES": "48", "UPLIFT_BOOTSTRAP": "50", "AGENT_PROVIDER": "deterministic",
-           "MLFLOW_DISABLE_AGENT_HINT": "1"}
+    env = {"UPLIFT_ARTIFACTS": str(folder), "AGENT_PROVIDER": "deterministic", "MLFLOW_DISABLE_AGENT_HINT": "1"}
     old = {k: os.environ.get(k) for k in env}
     os.environ.update(env)
     reset_settings()
-    from archive.run_pipeline_archive import force_register, run
-
-    cfg = get_settings()
-    run(["generate", "validate", "analyze", "benchmark", "train", "gates"], cfg)
-    # The tiny test run may miss a gate by chance; serving tests need a champion either way.
-    force_register(cfg)
-    run(["score"], cfg)
-    yield cfg
+    yield get_settings()
     for k, v in old.items():
         if v is None:
             os.environ.pop(k, None)

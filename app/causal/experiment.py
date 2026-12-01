@@ -51,7 +51,7 @@ def balance_table(x: pd.DataFrame, t: np.ndarray) -> pd.DataFrame:
     Columns: group means, group medians, and SMD. Variances are sample
     variances (divide by n - 1). pandas .var() does this by default;
     numpy .var() divides by n unless ddof=1 is passed.
-    Doc: docs/analysis_framework/uplift_system_notes.md, section 1.5.1.
+    Doc: ../app_design/analysis_framework/uplift_system_notes.md, section 1.5.1 (local only).
     """
     t = np.asarray(t).astype(bool)
     xt, xc = x[t], x[~t]

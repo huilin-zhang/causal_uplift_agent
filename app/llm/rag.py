@@ -13,6 +13,7 @@ Code guide: section "LLM plugins" (sec:llm-plugins).
 
 from __future__ import annotations
 
+import logging
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -22,6 +23,8 @@ from app.agents.record import DATA, RESULTS, active_release, list_releases, read
 from app.core.config import ROOT
 from app.llm.plugins import Passage
 from app.services.knowledge import KnowledgeBase, folder_documents, skipped
+
+logger = logging.getLogger(__name__)
 
 Document = tuple[str, Path, str]  # (citation source, file, label searched with the text)
 
@@ -95,9 +98,13 @@ class RagPlugin:
     def __init__(self, settings: dict[str, Any]):
         cfg = settings.get("rag", {})
         folders = settings["paths"]["knowledge"]
-        self.folders = [Path(f) for f in (folders if isinstance(folders, list) else [folders])]
-        missing = [f for f in self.folders if not f.is_dir()]
+        listed = [Path(f) for f in (folders if isinstance(folders, list) else [folders])]
+        # docs/ is local-only and absent from a fresh clone, so a missing folder is skipped, not fatal.
+        self.folders = [f for f in listed if f.is_dir()]
+        missing = [f for f in listed if not f.is_dir()]
         if missing:
+            logger.warning("Knowledge folder not found, skipped: %s", ", ".join(map(str, missing)))
+        if not self.folders:
             raise FileNotFoundError(f"Knowledge folder not found: {', '.join(map(str, missing))}")
         self.exclude = tuple(cfg.get("exclude", ()))
         self.min_score = float(cfg.get("min_score", 0.05))

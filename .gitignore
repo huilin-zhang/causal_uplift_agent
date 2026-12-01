@@ -1,3 +1,6 @@
+# Private docs: kept and versioned locally in docs/ (its own git repo, no remote), never published here.
+docs/
+
 # Python and tooling
 .venv/
 venv/
@@ -9,7 +12,7 @@ __pycache__/
 work/
 .env
 
-# Everything the pipeline generates can be rebuilt with `python -m archive.run_pipeline_archive`.
+# Everything the pipeline generates can be rebuilt by running the pipeline again.
 # Keep only the small summary report that the README quotes.
 artifacts/**
 !artifacts/reports/

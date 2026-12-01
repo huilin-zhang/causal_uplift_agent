@@ -16,6 +16,7 @@ def _settings(plugins):
     return settings
 
 
+@pytest.mark.knowledge
 @pytest.mark.parametrize("question, source, section", [
     ("Explain the Qini coefficient", "evaluation_metrics.md", "Qini curve and coefficient"),
     ("Why not target the customers with the highest churn risk?", "targeting_policy.md", "Why not rank by risk"),
@@ -27,11 +28,13 @@ def test_rag_plugin_returns_the_matching_section_first(question, source, section
     assert passages[0].citation.startswith("docs/") and passages[0].plugin == "rag"
 
 
+@pytest.mark.knowledge
 def test_rag_plugin_finds_x_learner_in_top_three():
     passages = load_plugins(_settings(["rag"])).retrieve("How does the X-learner work?", k=3)
     assert any(p.citation.endswith("uplift_learners.md > X-learner") for p in passages)
 
 
+@pytest.mark.knowledge
 def test_instruction_files_are_not_indexed():
     kb = KnowledgeBase(get_settings()["paths"]["knowledge"][0])
     assert kb.chunks and not any(source.endswith("AGENTS.md") for source, _, _ in kb.chunks)
@@ -59,6 +62,7 @@ def test_explainer_uses_any_registered_plugin(monkeypatch, tmp_path):
     assert out["citations"] == ["fixed > one"] and "Fixed passage." in out["answer"]
 
 
+@pytest.mark.knowledge
 def test_broken_or_unknown_plugin_does_not_stop_retrieval():
     class Broken:
         name = "broken"

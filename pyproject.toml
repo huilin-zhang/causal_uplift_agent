@@ -46,7 +46,10 @@ include = ["app*", "pipelines*", "scripts*", "experiments*"]
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["tests"]
-markers = ["slow: needs real datasets or a long run"]
+markers = [
+    "slow: needs real datasets or a long run",
+    "knowledge: needs the local-only knowledge cards (docs/ is not in the public repo); skipped when missing",
+]
 addopts = "-m 'not slow'"
 
 [tool.ruff]
