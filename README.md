@@ -33,44 +33,7 @@
 
 ## Workflow
 
-```mermaid
-%%{init: {"flowchart": {"nodeSpacing": 10, "rankSpacing": 10, "padding": 5, "diagramPadding": 4, "wrappingWidth": 400, "subGraphTitleMargin": {"top": 2, "bottom": 8}}}}%%
-flowchart TB
-    subgraph LLM["`**LLM layer**`"]
-        direction TB
-        LD["Explains and suggests; never decides"]
-        LD ~~~ Q
-        LD ~~~ R
-        Q["<b>Explain</b><br/>Answers questions and keeps lessons across rounds"]
-        R["<b>Report</b><br/>Writes the round report"]
-    end
-    subgraph ML["`**Machine learning pipeline**
-    Runs one round of causal analysis; the arrow back to Data starts the next round`"]
-        direction LR
-        subgraph DEPLOY["4 · Deploy"]
-            direction TB
-            O["<b>Online Test</b><br/>Tests the policy online"] --> S["<b>Record</b><br/>Records the round and refreshes the snapshot"] --> M["<b>Monitor</b><br/>Watches live results"]
-        end
-        subgraph DECIDE["3 · Decide"]
-            direction TB
-            P["<b>Policy</b><br/>Chooses who gets which offer"] --> B["<b>Budget Optimize</b><br/>Fits the plan to the budget"]
-        end
-        subgraph MODEL["2 · Model"]
-            direction TB
-            E["<b>Estimate</b><br/>Estimates uplift"] --> V["<b>Evaluate</b><br/>Checks accuracy, ranking, calibration and value"]
-        end
-        subgraph DATA["1 · Data"]
-            direction TB
-            X["<b>ETL</b><br/>Prepares the data"] --> T["<b>Treatment</b><br/>Runs the experiment and collects results"] --> D["<b>Data Diagnose</b><br/>Checks the data"]
-        end
-        DATA --> MODEL --> DECIDE --> DEPLOY
-        DEPLOY --> DATA
-    end
-    classDef plain fill:none,stroke:none
-    class LD plain
-    LLM ---->|Lessons for the next round| ML
-    ML ---->|Round record| LLM
-```
+[![Workflow diagram showing Data, Model, Decide, and Deploy from left to right, with feedback between the pipeline and the LLM layer.](.github/assets/readme-workflow.svg)](.github/assets/readme-workflow.svg)
 
 **How an analysis round works**
 

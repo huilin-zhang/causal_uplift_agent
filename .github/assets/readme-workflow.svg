@@ -1,0 +1,102 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="580" viewBox="0 0 760 580" role="img" aria-labelledby="title desc">
+  <title id="title">Causal uplift workflow</title>
+  <desc id="desc">The machine learning pipeline runs from left to right through Data, Model, Decide, and Deploy, then returns to Data for the next round. The LLM layer receives the round record and returns lessons.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M0 0L8 4L0 8Z" fill="#40566C"/>
+    </marker>
+    <marker id="feedback-arrow" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M0 0L9 4.5L0 9Z" fill="#2563A4"/>
+    </marker>
+    <style>
+      text { font-family: 'Segoe UI', Arial, sans-serif; fill: #132D46; }
+      .layer { font-size: 26px; font-weight: 700; }
+      .stage { font-size: 22px; font-weight: 700; }
+      .step { font-size: 20px; font-weight: 600; }
+      .caption { font-size: 18px; font-weight: 500; fill: #35516D; }
+      .step-card { fill: #FFFFFF; stroke: #C0CFDD; }
+      .flow { fill: none; stroke: #40566C; stroke-width: 2; marker-end: url(#arrow); }
+      .feedback { fill: none; stroke: #2563A4; stroke-width: 2; marker-end: url(#feedback-arrow); }
+    </style>
+  </defs>
+
+  <rect x="0.5" y="0.5" width="759" height="579" rx="20" fill="#F4F8FC" stroke="#D0DDE9"/>
+
+  <rect x="16" y="16" width="728" height="342" rx="14" fill="#FFFFFF" stroke="#C3D3E3"/>
+  <text class="layer" x="32" y="53">Machine learning pipeline</text>
+  <text class="caption" x="728" y="52" text-anchor="end">One round of causal analysis</text>
+
+  <g text-anchor="middle">
+    <g transform="translate(28 72)">
+      <rect width="164" height="224" rx="12" fill="#EBF5FE" stroke="#A9CDEF"/>
+      <text class="stage" x="82" y="33" style="fill: #164F85">1 · Data</text>
+      <rect class="step-card" x="8" y="49" width="148" height="40" rx="8"/>
+      <text class="step" x="82" y="76">ETL</text>
+      <path class="flow" d="M82 89V104"/>
+      <rect class="step-card" x="8" y="105" width="148" height="40" rx="8"/>
+      <text class="step" x="82" y="132">Treatment</text>
+      <path class="flow" d="M82 145V160"/>
+      <rect class="step-card" x="8" y="161" width="148" height="40" rx="8"/>
+      <text class="step" x="82" y="188">Data Diagnose</text>
+    </g>
+
+    <g transform="translate(208 72)">
+      <rect width="164" height="224" rx="12" fill="#F1EDFB" stroke="#C7B9EA"/>
+      <text class="stage" x="82" y="33" style="fill: #533B8B">2 · Model</text>
+      <rect class="step-card" x="8" y="49" width="148" height="40" rx="8"/>
+      <text class="step" x="82" y="76">Estimate</text>
+      <path class="flow" d="M82 89V104"/>
+      <rect class="step-card" x="8" y="105" width="148" height="40" rx="8"/>
+      <text class="step" x="82" y="132">Evaluate</text>
+    </g>
+
+    <g transform="translate(388 72)">
+      <rect width="164" height="224" rx="12" fill="#FFF4E1" stroke="#E4C890"/>
+      <text class="stage" x="82" y="33" style="fill: #75470F">3 · Decide</text>
+      <rect class="step-card" x="8" y="49" width="148" height="40" rx="8"/>
+      <text class="step" x="82" y="76">Policy</text>
+      <path class="flow" d="M82 89V104"/>
+      <rect class="step-card" x="8" y="105" width="148" height="40" rx="8"/>
+      <text class="step" x="82" y="132" style="font-size: 18px">Budget Optimize</text>
+    </g>
+
+    <g transform="translate(568 72)">
+      <rect width="164" height="224" rx="12" fill="#E7F5EE" stroke="#A3D2BC"/>
+      <text class="stage" x="82" y="33" style="fill: #1D6247">4 · Deploy</text>
+      <rect class="step-card" x="8" y="49" width="148" height="40" rx="8"/>
+      <text class="step" x="82" y="76">Online Test</text>
+      <path class="flow" d="M82 89V104"/>
+      <rect class="step-card" x="8" y="105" width="148" height="40" rx="8"/>
+      <text class="step" x="82" y="132">Record</text>
+      <path class="flow" d="M82 145V160"/>
+      <rect class="step-card" x="8" y="161" width="148" height="40" rx="8"/>
+      <text class="step" x="82" y="188">Monitor</text>
+    </g>
+  </g>
+
+  <path class="flow" d="M192 98H207"/>
+  <path class="flow" d="M372 98H387"/>
+  <path class="flow" d="M552 98H567"/>
+
+  <path class="feedback" stroke-dasharray="5 4" d="M650 296V321Q650 331 640 331H120Q110 331 110 321V297"/>
+  <rect x="310" y="316" width="140" height="30" rx="15" fill="#EBF5FE"/>
+  <text class="caption" x="380" y="337" text-anchor="middle">Next round</text>
+
+  <path class="feedback" d="M77 416V360"/>
+  <text class="caption" x="94" y="394">Lessons for the next round</text>
+  <path class="feedback" d="M522 360V416"/>
+  <text class="caption" x="539" y="394">Round record</text>
+
+  <rect x="16" y="418" width="728" height="146" rx="14" fill="#FFFFFF" stroke="#C3D3E3"/>
+  <text class="layer" x="34" y="454">LLM layer</text>
+
+  <g text-anchor="middle">
+    <rect x="32" y="472" width="342" height="76" rx="10" fill="#EBF5FE" stroke="#A9CDEF"/>
+    <text class="step" x="203" y="503">Explain</text>
+    <text class="caption" x="203" y="529">Answers questions and keeps lessons</text>
+
+    <rect x="386" y="472" width="342" height="76" rx="10" fill="#EBF5FE" stroke="#A9CDEF"/>
+    <text class="step" x="557" y="503">Report</text>
+    <text class="caption" x="557" y="529">Writes the round report</text>
+  </g>
+</svg>
