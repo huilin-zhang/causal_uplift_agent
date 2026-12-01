@@ -123,6 +123,22 @@ class FittedModels:
         mu = np.column_stack([baseline, np.clip(baseline[:, None] + effects, 0, 1)])
         return mu, mu - baseline[:, None]
 
+    def outcome(self, frame: pd.DataFrame, name: str) -> np.ndarray:
+        """The model's own predicted outcome probability under each action (n, actions).
+
+        Only the S- and T-Learner model the outcome itself. T-Learner: column 0 is the control model of the first
+        pair (the pairs fit it on the same users with the same seed), column k the treated model of pair k.
+        S-Learner: the one model with its action input set to each action.
+        """
+        x = frame[list(self.features)]
+        if name == "t_learner":
+            return np.column_stack([self.arm_models[0].m0.predict_proba(x)[:, 1],
+                                    *(model.m1.predict_proba(x)[:, 1] for model in self.arm_models)])
+        if name == "s_learner":
+            return np.column_stack([self.s_model.predict_proba(x.assign(action=arm))[:, 1]
+                                    for arm in range(len(self.means) + 1)])
+        raise ValueError(f"{name!r} does not model the outcome itself.")
+
     def forest_interval(self, frame: pd.DataFrame, arm: int) -> tuple[np.ndarray, np.ndarray] | None:
         if self.forest is None:
             return None

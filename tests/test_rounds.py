@@ -40,7 +40,7 @@ DATE = pd.Timestamp("2026-09-25T12:00:00Z")
 @pytest.fixture(scope="module")
 def spec():
     config = registry()[EXPERIMENT]
-    return config.model_copy(update={"first_users": 12_000, "bootstrap_reps": 100,
+    return config.model_copy(update={"first_users": 12_000, "bootstrap_reps": 100, "seed_runs": 2,
                                     "online": config.online.model_copy(update={"users": 12_000})})
 
 
@@ -395,6 +395,41 @@ def test_streamlit_renders_every_stage_and_the_airflow_page(release, monkeypatch
         reset_settings()
 
 
+def _check_evaluation(evaluation: dict, spec) -> None:
+    """Stage 5: per-arm metrics for every model, own-model outcome scores, and the seed study."""
+    models = evaluation["models"]
+    assert "cluster" not in models and set(evaluation["seed_study"]["models"]) >= {"t_learner", "risk"}
+    arms = [str(a) for a in range(1, len(spec.actions))]
+    for name, m in models.items():
+        if name == "risk":
+            assert "qini_by_arm" not in m and "qini_minus_risk" not in m
+            continue
+        assert set(m["qini_by_arm"]) == set(m["calibration_error_by_arm"]) == set(arms)
+        assert m["qini_by_arm"][str(evaluation["benchmark_action"])] == m["qini_ci"]
+        for stat in (*m["qini_by_arm"].values(), m["qini_minus_risk"]):
+            assert stat["lower"] <= stat["estimate"] <= stat["upper"]
+        for arm, stat in m["calibration_error_by_arm"].items():
+            assert 0 <= stat["estimate"] and 0 < stat["noise_floor"] and 0 <= stat["p"] <= 1
+            assert stat["bins"] == len(m["calibration_by_arm"][arm]) <= evaluation["calibration_bins"]
+        if name == "constant":
+            assert all(abs(s["estimate"]) < 1e-12 for s in m["qini_by_arm"].values())
+            assert all(blp is None for blp in m["blp_by_arm"].values())
+            assert all(len(bins) == 1 for bins in m["calibration_by_arm"].values())  # one tie group, one bin
+        assert (m["own_outcome"] is not None) == (name in ("s_learner", "t_learner"))
+    t = models["t_learner"]["own_outcome"]
+    assert set(t) == {str(a) for a in range(len(spec.actions))} and sum(v["n"] for v in t.values()) == evaluation["test_rows"]
+    study = evaluation["seed_study"]
+    assert study["seeds"] == [spec.seed + 1000 * k for k in range(spec.seed_runs)]
+    selected = evaluation["selected"]
+    assert study["models"][selected]["runs"][0]["qini"] == models[selected]["qini"]  # run 0 is the main fit
+    matrix = np.array(study["policy"]["matrix"])
+    assert np.allclose(matrix, matrix.T) and np.allclose(np.diag(matrix), 1)
+    lists = study["models"][selected]["lists"]
+    assert lists["in_all"] <= study["list_size"] + 1e-6 and study["list_size"] <= lists["in_any"] + 1e-6
+    assert study["check"]["status"] == "Waiting" and study["check"]["thresholds"] == {"sd_to_bootstrap_se": 0.5,
+                                                                                      "policy_overlap": 0.8}
+
+
 def test_round_records_every_stage_report(release, spec):
     record = read_json(release / "round.json")
     assert [*record["stages"]][:3] == ["ETL", "Treatment", "Data diagnose"]
@@ -438,6 +473,7 @@ def test_round_records_every_stage_report(release, spec):
     models = record["evaluation"]["models"]
     assert all(m["qini_ci"]["lower"] <= m["qini"] <= m["qini_ci"]["upper"] for m in models.values())
     assert abs(models["constant"]["qini"]) < 1e-12  # tied scores rank nobody first
+    _check_evaluation(record["evaluation"], spec)
     assert len(record["promotion_gates"]) == 7
     comparison = record["stages"]["Budget optimize"]["comparison"]["methods"]
     assert comparison["milp"]["objective"] >= comparison["greedy"]["objective"] - 1e-6
@@ -613,19 +649,21 @@ STAGE_PAGES = {
                         "Tab: Segment uplift", "Matrix 1 · Strata (rule-defined groups)", "Matrix 2 · k-means clusters",
                         "Tab: Machine learning uplift model", "Candidate models", "Model results"],
                        {"baseline_deciles", "baseline_roc", "segments_strata", "segments_clusters"}),
-    "05_evaluate.md": (["Scorecard", "Tab: 1 Outcome prediction", "Tab: 2 Effect accuracy", "Tab: 3 Ranking",
-                        "Tab: 4 Calibration", "Tab: 5 Policy value",
-                        "Budgeted candidate against the incumbent (same users)", "Tab: 6 Online incrementality",
-                        "Tab: Promotion gate"],
-                       {"calibration_arm1", "calibration_arm2", "calibration_arm3", "gain_all", "gain_default", "roc",
-                        "toc_all", "toc_default", "value_outcome", "value_profit"}),
-    "06_policy.md": (["Decision rules on the same held-out users", "Treatment response curve"], {"response_curve", "rules"}),
+    "05_evaluate.md": (["Scorecard", "Tab: 1 Outcome prediction ability", "Ranking Ability Evaluation (ROC AUC)",
+                        "Prediction Probability Accuracy Evaluation (LogLoss)", "Tab: 2 Treatment effect accuracy",
+                        "Tab: 3 Treatment ranking", "Qini by model and coupon arm", "Uplift curve", "Tab: 4 Calibration",
+                        "Best linear predictor (BLP) slope", "Bin-level calibration", "Tab: 5 Inference",
+                        "Bootstrap confidence intervals", "Seed stability"],
+                       {"calibration_arm1", "calibration_arm2", "calibration_arm3", "gain_arm1", "gain_arm2",
+                        "gain_arm3", "seed_qini"}),
+    "06_policy.md": (["Decision rules on the same held-out users", "Policy value", "Treatment response curve"],
+                     {"response_curve", "rules", "value_outcome", "value_profit"}),
     "07_budget_optimize.md": (["Action mix", "Greedy against exact allocation (multiple-choice knapsack)",
                                "Value matrix sample", "Budget sweep (greedy, model-expected values)"], {"budget_sweep"}),
     "08_online_test.md": (["1 · Setup", "2 · What is estimated, and how", "3 · Sample size and power",
                            "4 · Decision rules", "5 · Readout · final", "Checks on the primary estimate",
                            "Each policy against the long-term holdout (no coupon)", "Execution checks",
-                           "Rollout stages"], set()),
+                           "Rollout stages", "Promotion gate"], set()),
     "09_record.md": (["Stored files", "Refreshed user snapshot", "Prior coupon deliveries",
                       "Summary statistics of the new snapshot"], {"prior_deliveries"}),
     "10_monitor.md": (["Tab: Data", "Tab: Treatment", "Tab: Effect", "Tab: Policy", "Tab: Alert log"],
@@ -636,13 +674,14 @@ STAGE_PAGES = {
 def test_stage_reports_hold_every_section_and_figure_of_the_web_page(release):
     from app.agents.report_format import parse
 
-    record = read_json(release / "round.json")
     for name, (headings, figures) in STAGE_PAGES.items():
         page = parse((release / name).read_text(encoding="utf-8"))
         assert page.headings() == headings, name
         found = {file.split(".")[1] for file in page.figures()}
-        scatter = {f"effect_{model}" for model, m in record["evaluation"]["models"].items() if m.get("scatter")}
-        assert found == figures | (scatter if name == "05_evaluate.md" else set()), name
+        assert found == figures, name
+    evaluate = (release / "05_evaluate.md").read_text(encoding="utf-8")
+    assert "k-means" not in evaluate and "[!WAIT] Seed stability check" in evaluate
+    assert "Policy value" not in evaluate and "Promotion gate" not in evaluate
 
 
 def test_stage_report_files_are_all_in_the_manifest(release):
@@ -720,7 +759,8 @@ def test_report_html_is_built_from_the_stage_reports(release, tmp_path):
     shutil.copytree(release.parent.parent, root / EXPERIMENT)
     folder = release_folder(root, EXPERIMENT, release.name)
     html = export_html(folder).read_text(encoding="utf-8")
-    assert html.count("<section id=\"step-") == 10 and html.count("<svg") >= 30
+    figures = sum(len(names) for _, names in STAGE_PAGES.values())  # every chart of every stage page, inline
+    assert html.count("<section id=\"step-") == 10 and html.count("<svg") >= figures
     assert digest(folder / "manifest.json")[:16] in html
     verify(folder)  # the export sits outside the manifest and does not break it
 
@@ -734,7 +774,7 @@ def test_rag_indexes_each_stage_tab(release):
     assert {"report.md", "01_etl.md", "05_evaluate.md", "10_monitor.md"} <= names
     assert not {n for n in names if not n.endswith(".md")}
     sections = dict(split_sections(release / "05_evaluate.md"))
-    assert "Tab: 3 Ranking" in sections and "Qini" in sections["Tab: 3 Ranking"]
+    assert "Tab: 3 Treatment ranking" in sections and "Qini" in sections["Tab: 3 Treatment ranking"]
 
 
 def test_tampered_data_or_moved_release_fails_verification(release, tmp_path):

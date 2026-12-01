@@ -177,3 +177,62 @@ def uplift_matrix(rows: list[dict], groups: list[str], arms: list[str], shaded: 
         color="#191919", fontSize=15, fontWeight=600, subtitleColor="#666666", subtitleFontSize=11,
         subtitlePadding=6, offset=14).configure_view(stroke=None).configure(
         font="Segoe UI, Helvetica, Arial, sans-serif", background="#ffffff")
+
+
+# Stage 5 · Evaluate ------------------------------------------------------------------------------
+
+PURPLE = "#7A4CC2"
+MODEL_COLORS = (GREY, BLUE, ORANGE, PURPLE, GREEN, RED)  # Constant effect first (grey, dashed), then the models
+STACKED_TITLE = {"titleAngle": 0, "titleAlign": "right", "titleBaseline": "middle"}
+
+
+def uplift_curves(rows: list[dict], order: list[str], title: str, dashed: str):
+    """Cumulative DR gain by share targeted, one line per model; `dashed` (the constant effect) equals random."""
+    color = alt.Color("Model:N", sort=order, scale=alt.Scale(domain=order, range=list(MODEL_COLORS[:len(order)])))
+    chart = alt.Chart(pd.DataFrame(rows)).mark_line(point=True).encode(
+        x=alt.X("Share:Q", title="Share of users targeted", axis=alt.Axis(format="%"), scale=alt.Scale(domain=[0, 1])),
+        y=alt.Y("Gain:Q", title=["Cumulative", "incremental", "outcome"], axis=alt.Axis(**STACKED_TITLE)),
+        color=color, order=alt.Order("Share:Q"),
+        strokeDash=alt.condition(alt.datum.Model == dashed, alt.value([5, 4]), alt.value([0])),
+        tooltip=[alt.Tooltip("Model:N"), alt.Tooltip("Share:Q", format=".0%"), alt.Tooltip("Gain:Q", format="+.4f")])
+    return finish(chart.properties(title=title), 280)
+
+
+def calibration_panels(rows: list[dict], order: list[str], domain: tuple[float, float], title: str):
+    """Bin-level calibration: one panel per model, shared axes, dashed y = x, points with 95% bars."""
+    lo, hi = domain
+    lines = [{"Panel": panel, "kind": "line", "Predicted": v, "Measured": v} for panel in order for v in (lo, hi)]
+    data = pd.DataFrame([{**row, "kind": "bin"} for row in rows] + lines)
+    x = alt.X("Predicted:Q", title="Mean predicted effect", scale=alt.Scale(domain=[lo, hi]), axis=alt.Axis(format=".0%"))
+    y = alt.Y("Measured:Q", title="Measured effect (DR)", scale=alt.Scale(domain=[lo, hi]), axis=alt.Axis(format=".0%"))
+    tooltip = [alt.Tooltip("Panel:N", title="Model"), alt.Tooltip("Bin:O"), alt.Tooltip("Users:Q", format=","),
+               alt.Tooltip("Coupon users:Q", format=","), alt.Tooltip("Control users:Q", format=","),
+               alt.Tooltip("Predicted:Q", title="Predicted effect", format="+.2%"),
+               alt.Tooltip("Measured:Q", title="Measured effect", format="+.2%"),
+               alt.Tooltip("lower:Q", title="95% CI low", format="+.2%"),
+               alt.Tooltip("upper:Q", title="95% CI high", format="+.2%")]
+    base = alt.Chart()
+    layer = alt.layer(
+        base.transform_filter("datum.kind == 'line'").mark_line(strokeDash=[4, 4], color=GREY).encode(x=x, y=y),
+        base.transform_filter("datum.kind == 'bin'").mark_rule(color=BLUE).encode(x=x, y="lower:Q", y2="upper:Q",
+                                                                                  tooltip=tooltip),
+        base.transform_filter("datum.kind == 'bin'").mark_point(filled=True, size=60, color=BLUE, opacity=1).encode(
+            x=x, y=y, tooltip=tooltip),
+        data=data).properties(width=190, height=190)
+    chart = layer.facet(facet=alt.Facet("Panel:N", sort=order, title=None), columns=3).properties(
+        title=alt.Title(title, anchor="middle"))
+    return chart.configure_axis(labelFontSize=11, titleFontSize=12).configure_header(labelFontSize=12,
+                                                                                     labelFontWeight=600)
+
+
+def seed_dots(runs: list[dict], intervals: list[dict], order: list[str], title: str):
+    """One row per model: a dot per seed run, behind it the bootstrap 95% CI of the round's own seed."""
+    y = alt.Y("Model:N", sort=order, title=None)
+    bars = alt.Chart(pd.DataFrame(intervals)).mark_rule(color=GREY, opacity=0.45, size=10).encode(
+        x=alt.X("lower:Q", title=title), x2="upper:Q", y=y,
+        tooltip=[alt.Tooltip("Model:N"), alt.Tooltip("lower:Q", title="95% CI low", format="+.4f"),
+                 alt.Tooltip("upper:Q", title="95% CI high", format="+.4f")])
+    dots = alt.Chart(pd.DataFrame(runs)).mark_point(filled=True, size=55, color=BLUE, opacity=0.85).encode(
+        x="Qini:Q", y=y, tooltip=[alt.Tooltip("Model:N"), alt.Tooltip("Seed:N"), alt.Tooltip("Qini:Q", format="+.4f")])
+    zero = alt.Chart(pd.DataFrame({"x": [0.0]})).mark_rule(color=GREY, strokeDash=[4, 4]).encode(x="x:Q")
+    return finish(zero + bars + dots, height=36 * len(order))

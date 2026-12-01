@@ -17,10 +17,12 @@ import pandas as pd
 from app.agents.estimate_baseline import MODELS as MODEL_NAMES
 from app.agents.report_charts import (
     RED,
-    band_chart,
+    calibration_panels,
     finish,
     identity_scatter,
     roc_chart,
+    seed_dots,
+    uplift_curves,
     uplift_matrix,
 )
 from app.agents.report_fmt import FEATURES, check, ci, label, money, num, pct, pp
@@ -737,144 +739,294 @@ def estimate(doc: Doc, ctx: Context) -> None:
 
 # Stage 5 · Evaluate ----------------------------------------------------------------------------
 
+EVALUATE_ROWS = ("s_learner", "t_learner", "x_learner", "uplift_tree", "causal_forest")
+
+
+def _interval(stat: dict | None, digits: int = 4, scale: float = 1, sign: str = "+") -> str:
+    if not stat:
+        return "—"
+    point = stat.get("estimate", stat.get("slope"))
+    return (f"{point * scale:{sign}.{digits}f} [{stat['lower'] * scale:{sign}.{digits}f}, "
+            f"{stat['upper'] * scale:{sign}.{digits}f}]")
+
+
+def _calibration_cell(stat: dict, p: bool = True, unit: str = "") -> str:
+    """Calibration error with its noise floor (and the per-bin test), in pp."""
+    extra = f", p = {stat['p']:.3f}" if p else ""
+    return f"{stat['estimate'] * 100:.2f}{unit} (floor {stat['noise_floor'] * 100:.2f}{extra})"
+
+
+def _benchmark(name: str, word: str = "benchmark") -> str:
+    return f"{label(name)} ({word})" if name == "constant" else label(name)
+
+
+def _rows(models: dict, names) -> list[str]:
+    return [name for name in names if name in models]
+
+
 def evaluate(doc: Doc, ctx: Context) -> None:
     record, actions = ctx.record, ctx.actions
     evaluation = record["evaluation"]
     models = evaluation["models"]
     arm = evaluation["benchmark_action"]
+    key = str(arm)
+    coupons = list(range(1, len(actions)))
     selected = evaluation.get("selected", record["model_selection"]["selected"])
-    doc.text(f"All numbers use the {evaluation.get('test_rows', 0):,} test users that no model or rule saw. Ranking, "
+    rows = _rows(models, EVALUATE_ROWS)
+    if "qini_by_arm" not in models.get(selected, {}):
+        doc.note("This round was evaluated before the per-arm scorecard was saved; rerun the round to see this page.")
+        return
+    doc.text(f"All numbers use the {evaluation['test_rows']:,} test users that no model or rule saw. Ranking, "
              f"calibration and value use the {actions[arm]} arm against no coupon; intervals are 95% paired, "
              "stratified user bootstrap unless noted.")
     doc.section("Scorecard")
     doc.table([{"Model": label(name), "Selected": "✓" if name == selected else "",
-                "ROC AUC": f"{m['factual_auc']:.3f}", "LogLoss": f"{m['factual_log_loss']:.3f}",
-                "PEHE": f"{m['pehe']:.4f}" if m.get("pehe") is not None else "—",
-                "Qini [95% CI]": f"{m['qini']:+.4f} [{m['qini_ci']['lower']:+.4f}, {m['qini_ci']['upper']:+.4f}]"
-                if m.get("qini_ci") else f"{m['qini']:+.4f}",
-                "AUUC": f"{m['auuc']:.4f}", "RATE (AUTOC, 5–100%)": f"{m['rate_autoc']:.4f}",
-                "BLP slope": f"{m['blp']['slope']:.2f} ± {1.96 * m['blp']['slope_se']:.2f}" if m.get("blp") else "—"}
-               for name, m in models.items()])
+                "ROC AUC": f"{m['own_outcome'][key]['auc']:.3f}" if m.get("own_outcome") else "—",
+                "LogLoss": f"{m['own_outcome'][key]['log_loss']:.3f}" if m.get("own_outcome") else "—",
+                "√PEHE, all coupon arms (pp)": f"{m['pehe'] * 100:.2f}" if m.get("pehe") is not None else "—",
+                "Qini [95% CI]": _interval(m["qini_ci"]),
+                "BLP slope [95% CI]": _interval(m.get("blp"), 2, sign=""),
+                "Calibration error (pp)": _calibration_cell(m["calibration_error_by_arm"][key], p=False)}
+               for name, m in ((n, models[n]) for n in rows)])
+    doc.text(f"- ROC AUC, LogLoss, Qini, BLP slope and calibration error are for the {actions[arm]} arm against no "
+             "coupon; √PEHE pools the three coupon arms. Tabs 1 to 4 give every arm.\n"
+             "- ROC AUC and LogLoss are shown for the S-Learner and T-Learner only, as in Tab 1.")
 
-    doc.tab("1 Outcome prediction")
-    doc.text("ROC AUC and LogLoss of the factual outcome prediction, by assigned arm. Good outcome prediction is "
-             "necessary but says nothing about effect accuracy.")
-    doc.figure("roc", roc_chart({actions[int(a)]: curve for a, curve in evaluation.get("roc_selected", {}).items()}),
-               "ROC curves of the selected model by assigned arm",
-               f"ROC curve of the selected model ({label(selected)}) for the factual outcome, by assigned arm.")
-    doc.table([{"Model": label(name), **{actions[int(a)]: f"{v['auc']:.3f} / {v['log_loss']:.3f}"
-                                          for a, v in m.get("by_arm", {}).items()}}
-               for name, m in models.items() if m.get("by_arm")])
-    doc.caption("Cells show ROC AUC / LogLoss.")
+    doc.tab("1 Outcome prediction ability")
+    own = [name for name in rows if models[name].get("own_outcome")]
+    doc.section("Ranking Ability Evaluation (ROC AUC)")
+    doc.table([{"Model": label(name), **{actions[a]: f"{models[name]['own_outcome'][str(a)]['auc']:.3f}"
+                                         for a in range(len(actions))}} for name in own])
+    doc.text("ROC AUC is the probability that a randomly drawn positive user scores higher than a randomly drawn "
+             "negative user. 0.5 is random; it measures overall ranking ability.")
+    doc.section("Prediction Probability Accuracy Evaluation (LogLoss)")
+    doc.table([{"Model": label(name), **{actions[a]: f"{models[name]['own_outcome'][str(a)]['log_loss']:.3f}"
+                                         for a in range(len(actions))}} for name in own])
+    doc.math(r"\text{LogLoss} = -\frac{1}{N}\sum_{i=1}^{N}\left[y_i \log \hat{y}_i + (1 - y_i)\log(1 - \hat{y}_i)\right]")
+    doc.text("N is the number of users in the arm. It penalizes a probability that is far from the observed outcome, "
+             "and a confident wrong prediction is penalized most.")
 
-    doc.tab("2 Effect accuracy")
-    doc.text(f"PEHE against the simulator's known effects ({evaluation.get('pehe_convention', 'root convention')}). "
-             "Real experiments cannot compute this.")
-    doc.table([{"Model": label(name), **{actions[int(a)]: f"{v * 100:.2f} pp" for a, v in (m.get("pehe_by_arm") or {}).items()},
-                "All arms": f"{m['pehe'] * 100:.2f} pp" if m.get("pehe") is not None else "—"}
-               for name, m in models.items() if m.get("pehe") is not None])
-    scattered = [n for n, m in models.items() if m.get("scatter")]
-    if scattered:
-        default = selected if selected in scattered else scattered[0]
-        for name in doc.options([(n, label(n)) for n in scattered], default):
-            scatter = models[name]["scatter"]
-            doc.figure(f"effect_{name}",
-                       identity_scatter(pd.DataFrame({"true": scatter["true"], "predicted": scatter["predicted"]}),
-                                        "true", "predicted", f"True effect of {actions[arm]}", "Predicted effect"),
-                       f"True against predicted effect, {label(name)}",
-                       f"{label(name)}: 800 sampled test users. Points on the dashed line are exact.")
+    doc.tab("2 Treatment effect accuracy")
+    pehe_rows = _rows(models, ("constant", *EVALUATE_ROWS))
+    if all(models[name].get("pehe") is None for name in pehe_rows):
+        doc.note("√PEHE needs the true effects, which only a simulated round knows.")
+    else:
+        doc.text("Use √PEHE to check whether each model can recover the known treatment effect function.")
+        doc.text("Root of the Precision in Estimation of Heterogeneous Effect (√PEHE): root mean squared error between "
+                 "the predicted treatment effect and the true conditional average treatment effect, in percentage "
+                 "points (pp).")
+        doc.math(r"\sqrt{\text{PEHE}} = \sqrt{\frac{1}{n}\sum_{i=1}^{n}\left(\hat{\tau}(X_i) - \tau(X_i)\right)^2}")
+        doc.table([{"Model": _benchmark(name),
+                    **{f"{actions[a]} (pp)": f"{models[name]['pehe_by_arm'][str(a)] * 100:.2f}" for a in coupons},
+                    "All coupon arms (pp)": f"{models[name]['pehe'] * 100:.2f}"} for name in pehe_rows])
+        doc.text("Constant effect: for each coupon arm (" + ", ".join(a.removesuffix(" coupon") for a in actions[1:])
+                 + "), it takes the average outcome of coupon users minus the average outcome of control users in the "
+                 "training data. Its √PEHE is about the spread of the true effects across users. A model captures "
+                 "differences between users only if its √PEHE is below this benchmark.")
 
-    doc.tab("3 Ranking")
+    doc.tab("3 Treatment ranking")
+    ranked = _rows(models, ("constant", *EVALUATE_ROWS))
+    doc.section("Qini by model and coupon arm")
+    doc.table([{"Model": _benchmark(name), **{actions[a]: _interval(models[name]["qini_by_arm"][str(a)])
+                                              for a in coupons}} for name in ranked])
+    doc.text("Qini [95% CI]: area between a model's uplift curve and the random-targeting line. Above 0 means better "
+             "than random.")
+    doc.section("Uplift curve")
     coverage = evaluation["coverage_axis"]
-    paired = evaluation.get("paired", {}).get("qini_selected_minus_risk")
-    groups = [("default", "Selected and risk ranking", [selected, "risk"]), ("all", "All models", list(models))]
-    for key in doc.options([(k, text) for k, text, _ in groups], "default"):
-        names = [n for n in next(g for g in groups if g[0] == key)[2] if n in models]
-        rows = [{"Coverage": c, "Series": label(name), "Gain": g}
-                for name in names for c, g in zip(coverage, models[name]["gain_curve"], strict=True)]
-        total = models[selected]["gain_curve"][-1]
-        rows += [{"Coverage": c, "Series": "Random targeting", "Gain": c * total} for c in coverage]
-        chart = alt.Chart(pd.DataFrame(rows)).mark_line(point=True).encode(
-            x=alt.X("Coverage:Q", axis=alt.Axis(format="%")),
-            y=alt.Y("Gain:Q", title="Extra ordering users per eligible user"), color="Series:N",
-            strokeDash=alt.condition(alt.datum.Series == "Random targeting", alt.value([4, 4]), alt.value([0])))
-        doc.figure(f"gain_{key}", finish(chart), "Cumulative gain curves",
-                   "DR-estimated cumulative gain when the top share is given the coupon. Qini is the area between a "
-                   "curve and the random line." + (f" Selected minus risk ranking: Qini {ci(paired, 1, 4, '')}." if paired else ""))
-        toc = [{"Coverage": c, "Series": label(name), "TOC": t}
-               for name in names for c, t in zip(coverage[1:], models[name].get("toc_curve", []), strict=False)]
-        if toc:
-            chart = alt.Chart(pd.DataFrame(toc)).mark_line().encode(
-                x=alt.X("Coverage:Q", axis=alt.Axis(format="%")),
-                y=alt.Y("TOC:Q", title="Top-share effect minus average effect", axis=alt.Axis(format="%")),
-                color="Series:N")
-            doc.figure(f"toc_{key}", finish(chart, 220), "Targeting operating characteristic curves",
-                       "Targeting operating characteristic. RATE (AUTOC) is its average over 5–100% coverage; "
-                       "the top 5% is left out by the 21-point grid.")
+    order = [label(name) for name in ranked]
+    for choice in doc.options(*_arm_options(ctx, arm)):
+        curves = [{"Share": c, "Model": label(name), "Gain": g} for name in ranked
+                  for c, g in zip(coverage, models[name]["gain_curve_by_arm"][str(choice)], strict=True)]
+        doc.figure(f"gain_arm{choice}", uplift_curves(curves, order, f"Uplift Curve: {actions[choice]} vs no coupon",
+                                                      label("constant")),
+                   f"Uplift curves, {actions[choice]} against no coupon",
+                   f"Doubly robust cumulative extra reorders per user, {actions[choice]} against no coupon.")
+    doc.text("A Qini curve ranks users from the highest to the lowest predicted effect and shows the cumulative extra "
+             "reorders per user as more of them get the coupon; a curve above the dashed Constant effect line "
+             "(random targeting) means the model finds users who respond more than average.")
 
     doc.tab("4 Calibration")
-    model = models[selected]
+    _calibration(doc, ctx, models, rows, coupons, arm)
+
+    doc.tab("5 Inference")
+    _inference(doc, ctx, models, rows, selected, arm)
+
+
+def _calibration(doc: Doc, ctx: Context, models: dict, rows: list[str], coupons: list[int], arm: int) -> None:
+    actions = ctx.actions
+    doc.section("Best linear predictor (BLP) slope")
+    doc.table([{"Model": label(name), **{actions[a]: _interval(models[name]["blp_by_arm"][str(a)], 2, sign="")
+                                         for a in coupons}} for name in rows])
+    flat = any(models[name]["blp_by_arm"][str(a)] is None for name in rows for a in coupons)
+    doc.text("Each cell is the slope β₁ of one coupon arm against no coupon, with its 95% confidence interval in "
+             "brackets." + (" —: the model gives every user the same predicted effect for that arm, so there is no "
+                            "slope to fit." if flat else ""))
+    doc.text(r"- Fit on the test users, by ordinary least squares: $\Gamma_i = \beta_0 + \beta_1\,\hat\tau_i + "
+             r"\varepsilon_i$, where $\hat\tau_i$ is the model's predicted effect and $\Gamma_i$ is the user's doubly "
+             r"robust effect, $\Gamma_i = \hat\mu_1(X_i) - \hat\mu_0(X_i) + \dfrac{\mathbb{1}[A_i=1]\,(Y_i-\hat\mu_1(X_i))}"
+             r"{p_1} - \dfrac{\mathbb{1}[A_i=0]\,(Y_i-\hat\mu_0(X_i))}{p_0}$ ($A_i=1$: the coupon arm of the column, "
+             r"$A_i=0$: no coupon, $p$: assignment probability)." "\n"
+             r"- 95% interval: $\hat\beta_k \pm 1.96\,\mathrm{SE}_k$, with robust (HC0) standard errors, "
+             r"$\widehat{\mathrm{Var}}(\hat\beta) = (X^\top X)^{-1} X^\top \mathrm{diag}(\hat\varepsilon_i^2)\, X\, "
+             r"(X^\top X)^{-1}$." "\n"
+             r"- Reading ($\beta_0$ is fitted but not shown): $\beta_1 = 1$ means the predicted effects are the right "
+             r"size; $\beta_1 > 1$ means the right direction but too compressed (true effects differ more than "
+             r"predicted); $\beta_1$ near 0 means the predictions carry no signal; $\beta_1 < 0$ means they rank users "
+             "backwards. An interval that contains 0 does not show that the predictions carry signal.", raw=True)
+    bins = ctx.record["evaluation"].get("calibration_bins", 5)
+    doc.section("Bin-level calibration")
+    doc.text("**Calibration error by model and coupon arm**")
+    reference = _rows(models, ("constant", *rows))
+    doc.table([{"Model": _benchmark(name, "reference"),
+                **{actions[a]: _calibration_cell(models[name]["calibration_error_by_arm"][str(a)], unit=" pp")
+                   for a in coupons}} for name in reference])
+    doc.text(f"- **Calibration error:** the average over the bins (up to {bins}) of the absolute gap between the "
+             "predicted and the measured effect, in percentage points (pp). 0 means every bin lies on the dashed "
+             "line in the charts.\n"
+             "- **Floor:** the measured effect of a bin is noisy (its 95% interval is about ±5 pp), so even exact "
+             "predictions leave a gap. The floor is the gap expected from that noise alone: the average over the bins "
+             "of SE × √(2/π), where SE is the standard error of the bin's measured effect. An error near the floor "
+             "is what a well-calibrated model shows. No interval is given, because noise pushes every resampled "
+             "error up again.\n"
+             "- **p:** test that every bin lies on the line (χ² of the bin gaps over their standard errors). Below "
+             "0.05, the predictions disagree with the measured effects.\n"
+             "- **Constant effect:** every user gets the same prediction, so it is a single bin and checks only "
+             "whether the average effect is right. It is a reference for the level, not a benchmark for ranking.")
+    doc.text("**Bin Level Calibration**")
+    doc.text(f"- **Bins:** users are sorted by the model's predicted effect and split into {bins} bins of about "
+             "equal size. Users with the same prediction stay in one bin, so a model with few distinct predictions "
+             "has fewer bins.\n"
+             r"- **Points:** each point is one bin. x is the average predicted effect. y is the average doubly robust "
+             r"effect $\Gamma$ of its users." "\n"
+             "- **Bars:** 95% intervals, ± 1.96 × the standard error of $\\Gamma$ in the bin.\n"
+             "- **Dashed line:** y = x. A point on it means the prediction matches the measured effect.", raw=True)
+    panels = {}
+    for a in coupons:
+        panels[a] = [
+            {"Panel": f"{label(name)} · {models[name]['calibration_error_by_arm'][str(a)]['estimate'] * 100:.1f} pp",
+             "Bin": i + 1, "Users": b["n"], "Coupon users": b["n_arm"], "Control users": b["n_control"],
+             "Predicted": b["predicted_effect"], "Measured": b["estimated_effect"],
+             "lower": b["estimated_effect"] - 1.96 * b["se"], "upper": b["estimated_effect"] + 1.96 * b["se"]}
+            for name in reference for i, b in enumerate(models[name]["calibration_by_arm"][str(a)])]
+    values = [v for items in panels.values() for p in items for v in (p["Predicted"], p["lower"], p["upper"])]
+    pad = 0.05 * (max(values) - min(values))
+    domain = (min(values) - pad, max(values) + pad)
     for choice in doc.options(*_arm_options(ctx, arm)):
-        bins = model.get("calibration_by_arm", {}).get(str(choice), [])
-        if bins:
-            data = pd.DataFrame(bins).assign(lower=lambda d: d.estimated_effect - 1.96 * d.se,
-                                              upper=lambda d: d.estimated_effect + 1.96 * d.se)
-            doc.figure(f"calibration_arm{choice}",
-                       identity_scatter(data, "predicted_effect", "estimated_effect", "Mean predicted uplift",
-                                        "DR-estimated uplift (95% CI)", "lower", "upper"),
-                       f"Calibration of predicted uplift, {actions[choice]}",
-                       f"{actions[choice]}: mean predicted uplift against the DR-estimated uplift in each score bin, "
-                       "with 95% intervals. Points on the dashed line are calibrated.")
-            doc.table([{"Bin": i + 1, "Users": b["n"], f"{actions[choice]} users": b["n_arm"], "Control users": b["n_control"],
-                        "Predicted": pp(b["predicted_effect"]), "Estimated": pp(b["estimated_effect"]),
-                        "95% CI": f"{(b['estimated_effect'] - 1.96 * b['se']) * 100:+.2f} to "
-                                  f"{(b['estimated_effect'] + 1.96 * b['se']) * 100:+.2f}"} for i, b in enumerate(bins)])
-        else:
-            doc.note("The selected model gives every user the same score, so there is nothing to calibrate by bin.")
-    if model.get("calibration_test"):
-        test_ = model["calibration_test"]
-        doc.caption(f"Per-bin check for {actions[arm]}: χ² = {test_['chi_square']:.1f} on {test_['df']} bins, "
-                    f"p = {test_['p']:.3f}. A small p means the predicted effects disagree with the measured ones.")
-    if model.get("blp"):
-        blp = model["blp"]
-        doc.caption(f"Best linear predictor for {actions[arm]}: slope {blp['slope']:.2f} (SE {blp['slope_se']:.2f}). "
-                    "A slope near 1 means score differences match effect differences; above 0 means the ranking carries signal.")
+        order = list(dict.fromkeys(p["Panel"] for p in panels[choice]))
+        doc.figure(f"calibration_arm{choice}",
+                   calibration_panels(panels[choice], order, domain,
+                                      f"Bin Level Calibration: {actions[choice]} vs no coupon"),
+                   f"Bin-level calibration by model, {actions[choice]} against no coupon",
+                   f"{actions[choice]} against no coupon. Each panel header gives the model's calibration error; the "
+                   "axes are shared by every model and arm.")
 
-    doc.tab("5 Policy value")
-    value = evaluation.get("value_by_coverage")
-    if value:
-        metrics = [("profit", "Net contribution $/user"), ("outcome", "Extra ordering users")]
-        for metric in doc.options(metrics, "profit"):
-            rows = [{**point, "Series": name} for name, curves in value["curves"].items() for point in curves[metric]]
-            doc.figure(f"value_{metric}",
-                       band_chart(rows, "coverage", "Per eligible user vs no coupon", rule=0.0,
-                                  y_format="$.2f" if metric == "profit" else "%"),
-                       f"Policy value by coverage, {dict(metrics)[metric]}",
-                       f"{value['note']} Operating coverage {pct(value['operating_coverage'], 0)}.")
-    offline = record.get("offline_policy")
-    if offline:
-        doc.section("Budgeted candidate against the incumbent (same users)",
-                    f"{offline['method']}. Values are per eligible user.")
-        doc.table([{"Quantity": text, "Estimate [95% CI]": ci(offline[key], scale, digits, unit)}
-                   for text, key, scale, digits, unit in (
-                       ("Extra ordering users: candidate vs no coupon", "candidate_increment", 100, 2, "pp"),
-                       ("Extra ordering users: incumbent vs no coupon", "incumbent_increment", 100, 2, "pp"),
-                       ("Candidate minus incumbent", "outcome_difference", 100, 2, "pp"),
-                       ("Net contribution: candidate vs no coupon", "candidate_profit", 1, 3, "$"),
-                       ("Net contribution: candidate minus incumbent", "profit_difference", 1, 3, "$"),
-                       ("Coupon cost: candidate vs no coupon", "candidate_cost", 1, 3, "$"))])
 
-    doc.tab("6 Online incrementality")
-    online = record.get("online", {})
-    effect = online.get("effects", {}).get("outcome")
-    doc.text("Level 6 comes from the independent randomized policy test in stage 8. Offline levels choose the "
-             "candidate; only the online test shows its real increment.")
-    if effect:
-        doc.metrics([("Candidate minus incumbent, primary outcome", ci(effect))])
-        doc.caption(f"Final read, intention to treat. Decision: {online['decision']}. See stage 8 for guardrails.")
+def _inference(doc: Doc, ctx: Context, models: dict, rows: list[str], selected: str, arm: int) -> None:
+    record, actions = ctx.record, ctx.actions
+    evaluation = record["evaluation"]
+    study = evaluation.get("seed_study")
+    runs = len(study["seeds"]) if study else 1
+    doc.text("How much each result would move if the test users or the training run were different. Two sources of "
+             "noise are checked: which users happen to be in the test set (bootstrap) and the random parts of model "
+             "training (seed).")
+    doc.section("Bootstrap confidence intervals")
+    doc.text(f"Qini of each model minus the Qini of the incumbent risk ranking, {actions[arm]} against no coupon. Both "
+             "models are scored on the same bootstrap resamples (paired, stratified, 95%). If the interval includes 0, "
+             "the data do not confirm that the model ranks better than the incumbent.")
+    doc.table([{"Model": label(name), "Qini [95% CI]": _interval(models[name]["qini_ci"]),
+                "Qini minus incumbent [95% CI]": _interval(models[name]["qini_minus_risk"])} for name in rows]
+              + [{"Model": label("risk"), "Qini [95% CI]": _interval(models["risk"]["qini_ci"]),
+                  "Qini minus incumbent [95% CI]": "0 (reference)"}])
+    doc.section("Seed stability")
+    if not study:
+        doc.note("This round was trained with one seed only.")
+        return
+    splits = record["stages"]["Estimate"]["splits"]
+    size = study["list_size"]
+    doc.text(f"Each model is retrained with {runs} random seeds on the same {splits['train']:,} train users and scored "
+             f"on the same {splits['test']:,} test users. Only the random parts of training change: row and feature "
+             "sampling in LightGBM, the tree samples of the causal forest, and the sample split of the honest uplift "
+             "tree. The train/test split stays fixed, so this tab does not measure split-to-split noise; that needs "
+             "repeated splits. The doubly robust effects that score each ranking come from the run of this round, "
+             "so only the rankings change.")
+    doc.text(f"Seeds: {study['seeds'][0]} (the seed of this run) and {runs - 1} more: "
+             + ", ".join(str(s) for s in study["seeds"][1:]) + ".")
+    seeded = [name for name in (*rows, "risk") if name in study["models"]]
+    coverage = pct(study["coverage"], 0)
 
-    doc.tab("Promotion gate")
-    gates(doc, record)
+    def spread(stat, scale=1.0, digits=4, sign="+") -> str:
+        if not stat:
+            return "—"
+        sd = "—" if stat["sd"] is None else f"{stat['sd'] * scale:.{digits}f}"
+        return f"{stat['mean'] * scale:{sign}.{digits}f} ± {sd}"
+
+    doc.text("**Metrics across seeds**")
+    doc.table([{"Model": label(name), f"Qini, {actions[arm]}: mean ± SD": spread(m["qini"]),
+                "Qini: lowest to highest": f"{m['qini']['min']:+.4f} to {m['qini']['max']:+.4f}",
+                f"Extra ordering users at {coverage} coverage: mean ± SD (pp)": spread(m["gain_at_coverage"], 100, 2),
+                "√PEHE, all coupon arms: mean ± SD (pp)": spread(m["pehe"], 100, 2, "")}
+               for name, m in ((n, study["models"][n]) for n in seeded)])
+    doc.text(f"- **Mean ± SD:** average and standard deviation over the {runs} seeds.\n"
+             f"- **Extra ordering users at {coverage} coverage:** doubly robust extra ordering users per eligible user "
+             f"when the top {coverage} of users by predicted effect ({size:,} users) get the {actions[arm]}, versus no "
+             "coupon: the point of the uplift curve at this share (Tab 3).\n"
+             "- **√PEHE:** error of the predicted treatment effect against the known true effect of the synthetic data "
+             "(see Tab 2). It exists only because this round is simulated.")
+    dots = [{"Model": label(name), "Seed": str(r["seed"]), "Qini": r["qini"]}
+            for name in seeded for r in study["models"][name]["runs"]]
+    bars = [{"Model": label(name), **models[name]["qini_ci"]} for name in seeded]
+    doc.figure("seed_qini", seed_dots(dots, bars, [label(n) for n in seeded], f"Qini, {actions[arm]} vs no coupon"),
+               "Qini of each seed run by model",
+               f"Each dot is one seed run. Grey bar: the bootstrap 95% interval of seed {study['seeds'][0]}.")
+    doc.text("How to read: compare the spread across seeds with the bootstrap interval. If the seed SD is small next to "
+             "the interval, retraining noise is minor and the bootstrap interval is the main uncertainty. If the seed "
+             "SD is close to the interval width, the model's ranking depends on the seed, and a single run's Qini "
+             "should not be used to pick the model.")
+    pairs = runs * (runs - 1) // 2
+    doc.text("**Selected users across seeds**")
+    doc.text(f"For each model, the top {coverage} of test users by predicted effect ({size:,} users) is the selected "
+             f"list. Overlap between two runs = users selected by both / {size:,}. Users tied at the cut count in "
+             "part, as in Qini, so the result does not depend on how ties are broken; the counts are expected "
+             "numbers of users.")
+    doc.table([{"Model": label(name), f"Mean overlap over {pairs} seed pair{'s' if pairs != 1 else ''}": pct(lists["mean_pair"]),
+                "Lowest pair overlap": pct(lists["min_pair"]),
+                f"Selected in all {runs} runs": f"{lists['in_all']:,.0f}",
+                "Selected in at least 1 run": f"{lists['in_any']:,.0f}"}
+               for name, lists in ((n, study["models"][n]["lists"]) for n in seeded)])
+    policy = study["policy"]
+    doc.text("**Budgeted candidate policy (net value + budget).** The policy also picks a coupon level, so the check "
+             "covers both who is selected and which coupon they get. Pairwise overlap of the selected lists "
+             "(users selected by both / the larger list):")
+    matrix = policy["matrix"]
+    doc.table([{"Seed run": f"{i + 1} ({study['seeds'][0]})" if i == 0 else str(i + 1),
+                **{str(j + 1): ("" if j < i else pct(matrix[i][j], 0) if j == i else pct(matrix[i][j]))
+                   for j in range(runs)}} for i in range(runs)])
+    same = "—" if policy["same_level_share"] is None else pct(policy["same_level_share"])
+    doc.text(f"Selected in all {runs} runs: {policy['in_all']:,} of {policy['sizes'][0]:,} users (run 1). Selected in "
+             f"at least one run: {policy['in_any']:,} users. Of the users selected in all {runs} runs, {same} get the "
+             "same coupon level in every run.")
+    check = study["check"]
+    limits = check["thresholds"]
+    measured = (f"Measured: the Qini seed SD of the selected model ({label(check['model'])}) is "
+                f"{check['seed_sd']:.4f}, {check['ratio']:.2f} × its bootstrap SE of {check['bootstrap_se']:.4f} "
+                f"(the SD of the bootstrap draws); the mean pairwise overlap of the candidate policy is "
+                f"{pct(check['policy_overlap'])} (chance about {pct(check['chance_overlap'], 0)}).")
+    rule = (f"Flag when the Qini seed SD of the selected model is more than {limits['sd_to_bootstrap_se']:g} × its "
+            f"bootstrap standard error, or when the mean pairwise overlap of the candidate policy's list is below "
+            f"{limits['policy_overlap']:.0%}. On a flag, find the cause before any high-cost rollout. With "
+            f"{runs} seeds the SD itself is rough, so this is a screen, not a test.")
+    if check["confirmed"]:
+        flagged = [k for k, v in check["flags"].items() if v]
+        doc.verdict(not flagged, "Seed stability check · " + ("flagged" if flagged else "no flag"),
+                    f"{rule} {measured}")
+    else:
+        crossed = [text for key, text in (("sd_to_bootstrap_se", "the seed SD"), ("policy_overlap", "the overlap"))
+                   if check["flags"][key]]
+        doc.verdict(None, "Seed stability check · thresholds not yet confirmed",
+                    f"{rule} {measured} "
+                    + (f"Against the proposed thresholds, {' and '.join(crossed)} would raise a flag. "
+                       if crossed else "Neither value crosses the proposed thresholds. ")
+                    + "The thresholds are a proposal; the check shows Waiting until the experiment owner confirms them.")
 
 
 def gates(doc: Doc, record: dict) -> None:

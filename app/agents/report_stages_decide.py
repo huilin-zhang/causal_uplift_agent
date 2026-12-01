@@ -11,7 +11,7 @@ import pandas as pd
 from app.agents.report_charts import BLUE, band_chart, error_bars, finish, trend
 from app.agents.report_fmt import check, ci, label, money, pct, pp, when
 from app.agents.report_format import Doc, plan_link
-from app.agents.report_stages import Context
+from app.agents.report_stages import Context, gates
 
 # Stage 6 · Policy ------------------------------------------------------------------------------
 
@@ -39,6 +39,7 @@ def policy(doc: Doc, ctx: Context) -> None:
                                        "Net contribution per eligible user vs no coupon (US$)"),
                    "Net contribution of each decision rule with 95% intervals",
                    "Net contribution per eligible user against no coupon for each decision rule, with 95% intervals.")
+    _policy_value(doc, record)
     comparisons = record.get("treatment", {}).get("comparisons", {})
     arms = record.get("treatment", {}).get("arms", {})
     if comparisons:
@@ -67,6 +68,36 @@ def policy(doc: Doc, ctx: Context) -> None:
     if predicted:
         doc.caption("Selected model's mean predicted uplift: " + " · ".join(f"{k} {pp(v)}" for k, v in predicted.items()
                                                                            if k != actions[0]))
+
+
+VALUE_METRICS = (("profit", "Net contribution $/user"), ("outcome", "Extra ordering users"))
+OFFLINE_ROWS = (("Extra ordering users: candidate vs no coupon", "candidate_increment", 100, 2, "pp"),
+                ("Extra ordering users: incumbent vs no coupon", "incumbent_increment", 100, 2, "pp"),
+                ("Candidate minus incumbent", "outcome_difference", 100, 2, "pp"),
+                ("Net contribution: candidate vs no coupon", "candidate_profit", 1, 3, "$"),
+                ("Net contribution: candidate minus incumbent", "profit_difference", 1, 3, "$"),
+                ("Coupon cost: candidate vs no coupon", "candidate_cost", 1, 3, "$"))
+
+
+def _policy_value(doc: Doc, record: dict) -> None:
+    """Policy value by coverage and the budgeted candidate against the incumbent (moved here from stage 5)."""
+    value = record.get("evaluation", {}).get("value_by_coverage")
+    offline = record.get("offline_policy")
+    if not value:
+        return
+    doc.section("Policy value")
+    for metric in doc.options(VALUE_METRICS, "profit"):
+        rows = [{**point, "Series": name} for name, curves in value["curves"].items() for point in curves[metric]]
+        doc.figure(f"value_{metric}",
+                   band_chart(rows, "coverage", "Per eligible user vs no coupon", rule=0.0,
+                              y_format="$.2f" if metric == "profit" else "%"),
+                   f"Policy value by coverage, {dict(VALUE_METRICS)[metric]}",
+                   f"{value['note']} Operating coverage {pct(value['operating_coverage'], 0)}.")
+        if offline:
+            doc.text("**Budgeted candidate against the incumbent (same users)**")
+            doc.text(f"{offline['method']}. Values are per eligible user.")
+            doc.table([{"Quantity": text, "Estimate [95% CI]": ci(offline[key], scale, digits, unit)}
+                       for text, key, scale, digits, unit in OFFLINE_ROWS])
 
 
 # Stage 7 · Budget optimize ---------------------------------------------------------------------
@@ -279,6 +310,8 @@ def online_test(doc: Doc, ctx: Context) -> None:
                {"Stage": "Policy test", "Check": "Primary and guardrails against the decision rules",
                 "Status": decision.capitalize()},
                {"Stage": "Ramp", "Check": "Reviewer approval with verified rollback", "Status": "Blocked: simulated evidence"}])
+    doc.section("Promotion gate")
+    gates(doc, ctx.record)
 
 
 def _readout(doc: Doc, ctx: Context, online: dict, margins: dict, triggered: bool) -> None:

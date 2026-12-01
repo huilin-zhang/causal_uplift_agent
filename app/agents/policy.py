@@ -9,6 +9,7 @@ from app.agents.budget_optimize import allocate
 from app.agents.contracts import RoundSpec
 from app.agents.estimate_models import FittedModels, risk_scores
 from app.agents.evaluate_value import column_draws, draw_interval, ipw_columns, policy_nuisance
+from app.causal.metrics import tie_key
 
 
 def policy_arrays(models: FittedModels, frame: pd.DataFrame, limits: np.ndarray, spec: RoundSpec,
@@ -51,7 +52,7 @@ def compare_rules(models: FittedModels, test: pd.DataFrame, limits: np.ndarray, 
     stable = test["user_id"].to_numpy()
     rules = {}
     top = np.zeros(n, dtype=int)
-    top[np.lexsort((stable, -effects[:, arm]))[:cap]] = arm
+    top[np.lexsort((stable, -tie_key(effects[:, arm])))[:cap]] = arm
     rules[f"Top-K uplift ({spec.actions[arm].name}, top {spec.coverage:.0%})"] = top
     best = effects[:, 1:].argmax(axis=1) + 1
     rules[f"Threshold (best uplift > {spec.effect_threshold * 100:.0f} pp)"] = np.where(

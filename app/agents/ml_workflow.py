@@ -28,6 +28,7 @@ from app.agents.diagnose import audit, support
 from app.agents.estimate_models import fit_models, split
 from app.agents.estimate_selection import select_model, uplift_models
 from app.agents.evaluate_scorecard import model_scorecard
+from app.agents.evaluate_seeds import seed_study
 from app.agents.evaluate_value import evaluate_policy
 from app.agents.monitor import monitor
 from app.agents.online_test import run_online
@@ -304,7 +305,7 @@ def promotion_gates(record: dict, spec: RoundSpec) -> list[dict]:
          and predicted is not None and abs(predicted - measured) <= spread and bool(binned) and binned["p"] >= 0.05,
          (f"BLP slope {blp['slope']:.2f} (SE {blp['slope_se']:.2f}); mean predicted {predicted * 100:+.2f} pp vs "
           f"measured {measured * 100:+.2f} pp (±{spread * 100:.2f}); per-bin χ² p = {binned['p']:.3f}")
-         if blp and predicted is not None and binned else "Constant scores have no calibration slope"),
+         if blp and predicted is not None and binned else "Scores have no calibration slope"),
         ("4. Policy value", bool(profit) and profit["estimate"] > 0 and bool(difference) and difference["estimate"] > 0,
          f"Candidate profit vs no coupon {profit['estimate']:+.3f} $/user; vs incumbent {difference['estimate']:+.3f}"
          if profit and difference else "Not evaluated"),
@@ -446,12 +447,13 @@ def _execute(spec: RoundSpec, adapter: ExperimentAdapter, folder: Path, data: Pa
     clock = _timer(record, "Estimate", clock)
     outside, heldout_support = support(train, test, spec.features)
     extra_test = {"h2o_uplift_forest": h2o["predictions"]["test"]} if h2o["status"] == "fitted" else None
+    limits = adapter.limits(test)
     evaluation = model_scorecard(models, test, spec, truth, outside, extra_test)
     evaluation["value_by_coverage"] = value_by_coverage(models, test, spec)
+    evaluation["seed_study"] = seed_study(models, train, test, spec, truth, outside, limits, evaluation)
     record["evaluation"] = evaluation
     stages["Evaluate"] = {"status": "pass", "support": heldout_support, **record["model_selection"]}
     clock = _timer(record, "Evaluate", clock)
-    limits = adapter.limits(test)
     stages["Policy"] = {"status": "recorded", "objective": "Maximize expected incremental gross value less cost for actions with positive primary uplift",
                         "incumbent": "Control risk ranking with a fixed action",
                         "coverage_cap": spec.coverage, "fallback": "Control",

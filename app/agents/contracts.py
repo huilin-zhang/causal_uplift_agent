@@ -158,6 +158,8 @@ class RoundSpec(FrozenSpec):
     weekly_users: int = Field(default=20_000, ge=1_000)
     monitoring_weeks: int = Field(default=6, ge=1, le=26)
     bootstrap_reps: int = Field(ge=100, le=10_000)
+    # Stage 5 seed stability: training runs with different random seeds (the round's own seed is the first).
+    seed_runs: int = Field(default=5, ge=1, le=20)
     planning_baseline: float = Field(gt=0, lt=1)
     planning_treatment_lift: float = Field(gt=0, lt=1)
     min_arm_n: int = Field(ge=20)

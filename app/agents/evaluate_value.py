@@ -7,6 +7,7 @@ import pandas as pd
 
 from app.agents.contracts import RoundSpec
 from app.agents.estimate_models import FittedModels, risk_scores
+from app.causal.metrics import tie_key
 
 
 def policy_nuisance(models: FittedModels, frame: pd.DataFrame) -> dict[str, np.ndarray]:
@@ -71,8 +72,9 @@ def evaluate_policy(frame: pd.DataFrame, candidate: np.ndarray, incumbent: np.nd
                "incumbent_profit": profit_incumbent - profit0,
                "profit_difference": profit_candidate - profit_incumbent,
                "candidate_cost": ipw(frame, candidate, "cost", mu) - ipw(frame, zero, "cost", mu)}
-    method = "Doubly robust (AIPW, logged propensities)" if mu is not None else "Logged-propensity IPW"
-    return {"method": f"{method} with a paired user bootstrap within strata (95%)",
+    method = ("Doubly robust: augmented inverse propensity weighting (AIPW) with logged propensities"
+              if mu is not None else "Logged-propensity IPW")
+    return {"method": f"{method}, and a paired user bootstrap within strata (95%)",
             "users": len(frame), "candidate_action_matches": int((frame["action"].to_numpy() == candidate).sum()),
             "incumbent_action_matches": int((frame["action"].to_numpy() == incumbent).sum()),
             **bootstrap(columns, frame["stratum"].to_numpy(), spec.bootstrap_reps, spec.seed + 19)}
@@ -109,7 +111,7 @@ def value_by_coverage(models: FittedModels, test: pd.DataFrame, spec: RoundSpec)
     mu = policy_nuisance(models, test)
     columns, labels = [], []
     for name, score in scores.items():
-        ranking = np.lexsort((stable, -score))
+        ranking = np.lexsort((stable, -tie_key(score)))
         for share in coverage:
             actions = np.zeros(len(test), dtype=int)
             actions[ranking[:int(round(share * len(test)))]] = arm

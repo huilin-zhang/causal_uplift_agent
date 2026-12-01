@@ -122,12 +122,12 @@ Airflow retries a failed task once after 10 minutes, runs one round at a time, a
   - *Machine learning-based uplift:* S-learner, T-learner, X-learner, uplift tree, and causal forest. The model with the lowest validation loss is used; the test data is kept for Evaluate.
   - **H2O AutoML** is a possible addition to the Model stage. It could train and tune supervised models that predict treated and control outcomes for a T-learner. The T-learner would use the difference between those predictions to estimate uplift, and the Evaluate step would assess uplift and policy value on held-out data. The current pipeline uses its existing Python learners. [H2O AutoML documentation](https://docs.h2o.ai/h2o/latest-stable/h2o-docs/automl.html)
 - **Evaluate**: checks the uplift estimates for accuracy, ranking, calibration and value, on held-out data.
-  1. Outcome prediction: ROC AUC and log loss.
-  2. Treatment effect accuracy: PEHE, on synthetic data with known effects.
-  3. Treatment ranking: Qini curve, AUUC and RATE.
-  4. Score calibration: predicted against measured effect by score bin.
-  5. Policy value: offline net value against the baseline policy.
-  6. Online incrementality: the measured lift from the Online Test.
+  1. Outcome prediction ability: ROC AUC and log loss of each model's own outcome prediction (S- and T-learner).
+  2. Treatment effect accuracy: √PEHE, on synthetic data with known effects.
+  3. Treatment ranking: Qini and uplift curves for each coupon arm.
+  4. Calibration: best linear predictor slope and bin-level calibration error for each coupon arm.
+  5. Inference: Qini against the incumbent on paired bootstrap samples, and stability across training seeds.
+  - The offline policy value against the baseline policy is computed here and shown with the Policy step. The online lift and the promotion gate are shown with the Online Test.
 
 **3 · Decide**
 

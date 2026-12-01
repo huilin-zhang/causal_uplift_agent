@@ -18,6 +18,17 @@ from __future__ import annotations
 
 import numpy as np
 
+TIE_DIGITS = 10
+
+
+def tie_key(score: np.ndarray) -> np.ndarray:
+    """A score for ranking: rounded so that floating-point noise (about 1e-16) does not break ties.
+
+    Effects are stored as clip(baseline + effect) - baseline, so users with the same effect differ by noise that
+    depends on their baseline. Sort on this key, then on a neutral tie-break such as the user ID.
+    """
+    return np.round(np.asarray(score, float), TIE_DIGITS)
+
 
 def pehe(tau_hat: np.ndarray, tau_true: np.ndarray) -> float:
     """Root mean squared error of the effect: sqrt(mean((tau_hat - tau)^2))."""
