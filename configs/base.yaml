@@ -7,8 +7,6 @@ n_subscribers: 50000
 paths:
   artifacts: artifacts
   database: artifacts/uplift.db
-  report: artifacts/reports/latest_run.json
-  model: artifacts/models/uplift_scorer.joblib
   experiments: experiments       # one folder per experiment: plan.yaml, documents, data/, results/
   knowledge:                     # folders the RAG plugin reads
     - docs/tech knowledge

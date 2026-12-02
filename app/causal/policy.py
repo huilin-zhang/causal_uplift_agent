@@ -59,14 +59,3 @@ def rank_by_risk(scored: pd.DataFrame, budget: int) -> pd.DataFrame:
     df = scored.sort_values("churn_risk", ascending=False).head(budget).reset_index(drop=True)
     df["rank"] = np.arange(1, len(df) + 1)
     return df
-
-
-def policy_summary(offers: pd.DataFrame) -> dict[str, float]:
-    if offers.empty:
-        return {"n_offers": 0, "expected_saved": 0.0, "expected_net_value": 0.0, "total_cost": 0.0}
-    return {
-        "n_offers": int(len(offers)),
-        "expected_saved": float(offers["tau_hat"].sum()),
-        "expected_net_value": float(offers.get("net_value", pd.Series(dtype=float)).sum()),
-        "total_cost": float(offers["offer_cost"].sum()),
-    }

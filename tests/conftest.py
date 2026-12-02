@@ -1,16 +1,14 @@
-"""Shared fixtures. `empty_artifacts` points the settings at an empty temporary
-artifacts folder, so the API tests start with no trained model."""
+"""Shared fixtures: simulated data and small toy datasets."""
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import pytest
 
-from app.core.config import get_settings, reset_settings
+from app.core.config import get_settings
 from app.data.simulate import feature_matrix, simulate
 
 
@@ -45,23 +43,6 @@ def rct(sim_cfg) -> pd.DataFrame:
 @pytest.fixture(scope="session")
 def rct_x(rct) -> pd.DataFrame:
     return feature_matrix(rct)
-
-
-@pytest.fixture(scope="session")
-def empty_artifacts(tmp_path_factory):
-    """Settings that point at an empty artifacts folder, so the API starts with no trained model."""
-    folder = tmp_path_factory.mktemp("artifacts")
-    env = {"UPLIFT_ARTIFACTS": str(folder), "AGENT_PROVIDER": "deterministic", "MLFLOW_DISABLE_AGENT_HINT": "1"}
-    old = {k: os.environ.get(k) for k in env}
-    os.environ.update(env)
-    reset_settings()
-    yield get_settings()
-    for k, v in old.items():
-        if v is None:
-            os.environ.pop(k, None)
-        else:
-            os.environ[k] = v
-    reset_settings()
 
 
 def toy_rct(n: int = 4000, seed: int = 0):

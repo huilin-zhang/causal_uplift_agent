@@ -57,8 +57,6 @@ def _env_overrides(cfg: dict[str, Any]) -> dict[str, Any]:
         base = Path(env["UPLIFT_ARTIFACTS"])
         cfg["paths"]["artifacts"] = str(base)
         cfg["paths"]["database"] = str(base / "uplift.db")
-        cfg["paths"]["report"] = str(base / "reports" / "latest_run.json")
-        cfg["paths"]["model"] = str(base / "models" / "uplift_scorer.joblib")
         cfg["mlflow"]["tracking_uri"] = f"sqlite:///{(base / 'mlflow.db').as_posix()}"
     if "UPLIFT_EXPERIMENTS" in env:
         # Another experiments folder (setup files, data and results), e.g. a mounted volume.
