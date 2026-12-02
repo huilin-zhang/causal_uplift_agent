@@ -9,7 +9,7 @@
 experiment_id: coupon_30d_retention
 name: coupon_30d_retention
 follow_up_plan: coupon_30d_retention_top20_02
-plan_version: v1.3-simulation
+plan_version: v1.4-simulation
 summary:
   background: >-
     A food delivery app plans to test a coupon campaign with {first_users:,} eligible customers in a large city.
@@ -268,6 +268,47 @@ max_psi: 0.20
 # --- Online policy test ---
 online:
   assignment_field: treatment_uplift
+  # The policy test's treatment (coupon_30d_retention_top20_02 section 2).
+  treatment_definition: |-
+    $$
+    \text{treatment\_uplift} = \left\{
+      \begin{aligned}
+         0 &\quad \text{Incumbent coupon policy (control, } Z=0\text{)} \\
+         1 &\quad \text{Top-20\% uplift policy (treatment, } Z=1\text{)} \\
+        -1 &\quad \text{Long-term no-coupon holdout} \\
+        -2 &\quad \text{Randomized exploration}
+      \end{aligned}
+    \right.
+    $$
+  # Outcomes of the policy test (coupon_30d_retention_top20_02 section 3) and their windows, in hours after
+  # treatment start. The 7-day policy test period is hours 0-168; "days 31-60 after the period ends" is 888-1608.
+  # A label is mature label_lag_hours after its window ends. Weekly guardrails are read in every 7-day week.
+  outcomes:
+    - {name: order_and_reorder_rate_30d, category: Primary, label: Order + reorder rate (primary), end_hours: 888,
+       window: "Order in the policy test period (days 0–7), then a second order within 30 days of the first such order (day 37 at the latest)"}
+    - {name: order_rate_24h, category: Secondary, label: Order rate, end_hours: 24,
+       window: A completed order within 24 hours of treatment start}
+    - {name: order_rate_7d, category: Secondary, label: Order rate, end_hours: 168, window: "Policy test period, days 0–7"}
+    - {name: coupon_redemption_rate_7d, category: Secondary, label: Coupon redemption rate, end_hours: 168,
+       descriptive: true, window: "Policy test period, days 0–7"}
+    - {name: 30_day_reorder_rate, category: Secondary, label: Reorder rate, end_hours: 888, descriptive: true,
+       window: Same as primary}
+    - {name: 30_day_churn_rate, category: Secondary, label: Churn rate, end_hours: 888, descriptive: true,
+       table_only: true, better: lower, window: Same as primary}
+    - {name: cost_per_incremental_outcome, category: Secondary, end_hours: 888, table_only: true, better: lower,
+       window: "Cost on days 0–7; outcome as primary (day 37 at the latest)"}
+    - {name: post_campaign_order_rate_31_60d, category: Guardrail, label: Post-campaign order rate, start_hours: 888,
+       end_hours: 1608, window: "Days 31–60 after the policy test period ends (days 38–67)"}
+    - {name: cancellation_rate_7d, category: Guardrail, weekly: true, better: lower, end_hours: 2328,
+       window: "Monitored over the whole test, week by week (days 0–97); each value is one 7-day week"}
+    - {name: refund_rate_7d, category: Guardrail, weekly: true, better: lower, end_hours: 2328,
+       window: "Monitored over the whole test, week by week (days 0–97); each value is one 7-day week"}
+    - {name: average_profit_per_user, category: Guardrail, weekly: true, end_hours: 2328,
+       window: "Monitored over the whole test, week by week (days 0–97); contribution per assigned user in each 7-day week"}
+    - {name: manual_support_ticket_volume, category: Guardrail, weekly: true, better: lower, end_hours: 2328,
+       window: "Monitored over the whole test, week by week (days 0–97); tickets per 1,000 assigned users in each 7-day week"}
+    - {name: post_campaign_order_rate_31_90d, category: Long-term, label: Post-campaign order rate, start_hours: 888,
+       end_hours: 2328, window: "Days 31–90 after the policy test period ends (days 38–97)"}
   # Sized by power analysis (see coupon_30d_retention_top20_02 section 6.2): the primary analysis needs about
   # 225,000-236,000 users to detect +0.3 pp with 80% power at a two-sided 5% level; 240,000 leaves a margin.
   users: 240000

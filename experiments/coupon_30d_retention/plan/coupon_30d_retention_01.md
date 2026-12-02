@@ -2,7 +2,7 @@
 
 > Generated from `plan.yaml` by `python -m pipelines.run_pipeline render-plan coupon_30d_retention`. Edit `plan.yaml`, not this file.
 
-Experiment `coupon_30d_retention` · plan version `v1.3-simulation` · simulated data (`experiments.coupon_30d_retention.data.simulator:CouponSimulator`, seed 20261124)
+Experiment `coupon_30d_retention` · plan version `v1.4-simulation` · simulated data (`experiments.coupon_30d_retention.data.simulator:CouponSimulator`, seed 20261124)
 
 ## Background
 

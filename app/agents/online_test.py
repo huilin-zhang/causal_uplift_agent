@@ -16,6 +16,7 @@ import numpy as np
 import pandas as pd
 from scipy.stats import chisquare, norm
 
+from app.agents import online_outcomes
 from app.agents.contracts import ExperimentAdapter, RoundSpec
 from app.agents.diagnose import audit, support
 from app.agents.estimate_models import FittedModels
@@ -27,7 +28,8 @@ METRICS = ("outcome", "cost", "profit", "long_outcome")
 
 
 def run_online(frame: pd.DataFrame, reference: pd.DataFrame, models: FittedModels, adapter: ExperimentAdapter,
-               spec: RoundSpec, assigned_time: pd.Timestamp, read_at: pd.Timestamp) -> tuple:
+               spec: RoundSpec, assigned_time: pd.Timestamp, read_at: pd.Timestamp,
+               model_version: str = "") -> tuple:
     _, drift = support(reference, frame, spec.features)
     half = (1 - spec.online.holdout_share - spec.online.exploration_share) / 2
     shares = {-2: spec.online.exploration_share, -1: spec.online.holdout_share, 0: half, 1: half}
@@ -40,6 +42,8 @@ def run_online(frame: pd.DataFrame, reference: pd.DataFrame, models: FittedModel
     assignments["candidate_action"] = pd.Series(pd.NA, index=assignments.index, dtype="Int64")
     assignments["incumbent_action"] = pd.Series(pd.NA, index=assignments.index, dtype="Int64")
     allocations = {}
+    # Logged at decision time for the two policy arms (plan section 4, uplift scoring and allocation).
+    logged = {"model_version": {}, "uplift_score_by_coupon": {}, "uplift_rank": {}, "allocation_reason": {}}
     program = frame.set_index("user_id", drop=False)
     for arm in (0, 1):
         selected = assignments["group"] == arm
@@ -49,12 +53,25 @@ def run_online(frame: pd.DataFrame, reference: pd.DataFrame, models: FittedModel
         cohort = program.loc[assignments.loc[selected, "user_id"]]
         unsupported, _ = support(reference, cohort, spec.features)
         limits = adapter.limits(cohort)
-        candidate, candidate_plan = policy_arrays(models, cohort, limits, spec, unsupported)
-        incumbent, incumbent_plan = policy_arrays(models, cohort, limits, spec, unsupported, incumbent=True)
+        candidate_log, incumbent_log = {}, {}
+        candidate, candidate_plan = policy_arrays(models, cohort, limits, spec, unsupported, log=candidate_log)
+        incumbent, incumbent_plan = policy_arrays(models, cohort, limits, spec, unsupported, incumbent=True,
+                                                  log=incumbent_log)
+        users = cohort["user_id"].to_numpy()
+        effects = candidate_log["effects"][:, 1:]
+        own = candidate_log if arm == 1 else incumbent_log
+        for i, user in enumerate(users):
+            logged["model_version"][user] = model_version
+            logged["uplift_score_by_coupon"][user] = [float(v) for v in effects[i]]
+            logged["uplift_rank"][user] = candidate_log["priority"][i]
+            logged["allocation_reason"][user] = own["reason"][i]
         assignments.loc[selected, "candidate_action"] = candidate
         assignments.loc[selected, "incumbent_action"] = incumbent
         assignments.loc[selected, "action"] = candidate if arm == 1 else incumbent
         allocations[POLICY_NAMES[str(arm)]] = candidate_plan if arm == 1 else incumbent_plan
+    for column, values in logged.items():
+        assignments[column] = assignments["user_id"].map(values)
+    assignments["uplift_rank"] = assignments["uplift_rank"].astype("Int64")
     explore = assignments["group"] == -2
     eligible = np.isfinite(adapter.limits(program.loc[assignments.loc[explore, "user_id"]]))
     weights = eligible * np.array([action.probability for action in spec.actions])
@@ -78,6 +95,10 @@ def run_online(frame: pd.DataFrame, reference: pd.DataFrame, models: FittedModel
     report = read_policy(joined, audits, allocations, spec, drift)
     report["early"] = read_policy(early, early_audit, allocations, spec, drift, early=True)
     report["planned_shares"] = {POLICY_NAMES[str(group)]: share for group, share in shares.items()}
+    report["model_version"] = model_version
+    report["logged_columns"] = {"online_assignments": list(trial.assignments.columns),
+                                "online_delivery": list(trial.deliveries.columns)}
+    report.update(online_outcomes.analyze(frame, trial, allocations, spec, assigned_time, read_at, report))
     report["planned_power"] = power
     report["design"] = {
         "unit": "user", "randomization": "Stable hash of user ID with a fixed salt; each user stays in one arm",

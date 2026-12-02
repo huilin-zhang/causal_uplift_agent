@@ -18,7 +18,7 @@ import pandas as pd
 import streamlit as st
 
 from app.agents.record import data_folder, verify
-from app.agents.report import STAGE_FILES
+from app.agents.report import STAGE_FILES, stage_file
 from app.agents.report_charts import is_faceted
 from app.agents.report_format import Block, parse, slug, unesc
 
@@ -57,8 +57,12 @@ class View:
 
     def links(self, text: str) -> str:
         """Links between stage reports and to the plan become links inside the app."""
+        files = [stage_file(self.manifest, name) for name, _, _ in STAGE_FILES]
+
         def stage(match):
-            params = {"page": "run", "run": self.run_id, "stage": str(int(match.group(1)))}
+            target = match.group(0)[2:].split("#")[0].rstrip(")")
+            number = files.index(target) + 1 if target in files else int(match.group(1))
+            params = {"page": "run", "run": self.run_id, "stage": str(number)}
             return f"](?{urlencode(params)}{match.group(2) or ''})"
 
         text = STAGE_LINK.sub(stage, text)
@@ -91,7 +95,9 @@ class View:
             plain = frame.map(lambda cell: cell if BOLD_CELL.match(cell) else cell.replace("*", "\*"))
             st.table(plain, hide_index=True)
         else:
-            st.dataframe(frame, hide_index=True, width="stretch")
+            # Code spans (`name`) read as plain names in a data grid, which does not draw Markdown.
+            frame.columns = [name.replace("`", "") for name in frame.columns]
+            st.dataframe(frame.map(lambda cell: cell.replace("`", "")), hide_index=True, width="stretch")
 
     def figures(self, items) -> None:
         columns = st.columns(len(items)) if len(items) > 1 else [st.container()]
@@ -106,10 +112,13 @@ class View:
         if kind == "METRICS":
             for column, (name, value) in zip(st.columns(len(block.rows)), block.rows, strict=True):
                 column.metric(name, value)
-        elif kind in ("PASS", "WAIT", "FAIL"):
-            style = {"PASS": "pass", "WAIT": "wait", "FAIL": "fail"}[kind]
-            st.html(f'<div class="review-box review-{style}"><b>{escape(title)}</b>'
-                    f'<p>{escape(unesc(block.text))}</p></div>')
+        elif kind in ("PASS", "WAIT", "FAIL", "FLAG"):
+            lines = [line for line in unesc(block.text).split("\n") if line.strip()]
+            if lines and all(line.startswith("- ") for line in lines):
+                body = "<ul>" + "".join(f"<li>{escape(line[2:])}</li>" for line in lines) + "</ul>"
+            else:
+                body = f"<p>{escape(' '.join(lines))}</p>"
+            st.html(f'<div class="review-box review-{kind.lower()}"><b>{escape(title)}</b>{body}</div>')
         elif kind in ("NOTE", "WARNING", "SUCCESS"):
             {"NOTE": st.info, "WARNING": st.warning, "SUCCESS": st.success}[kind](self.links(block.text))
         elif kind == "BOX":
@@ -156,6 +165,8 @@ class View:
                 part = block.items[0]
                 with st.expander(unesc(part.label)):
                     self.blocks(part.blocks)
+            elif block.kind == "options" and _grid(block.items):
+                self.pickers(block.items)
             elif block.kind == "options":
                 labels = [option.label for option in block.items]
                 default = next((o.label for o in block.items if o.default), labels[0])
@@ -163,17 +174,40 @@ class View:
                     with tab:
                         self.blocks(option.blocks)
 
+    def pickers(self, options: list) -> None:
+        """Options labeled "<first> · <second>" for every pair: two pickers side by side, one option shown."""
+        firsts, seconds = (list(dict.fromkeys(o.label.split(GRID_SEPARATOR)[i] for o in options)) for i in (0, 1))
+        default = next((o.label for o in options if o.default), options[0].label).split(GRID_SEPARATOR)
+        left, right = st.columns(2)
+        first = left.selectbox("Coupon arm" if all("coupon" in f for f in firsts) else "Choice", firsts,
+                               index=firsts.index(default[0]), key=self.key("pick"))
+        second = right.selectbox("Model", seconds, index=seconds.index(default[1]), key=self.key("pick"))
+        chosen = next(o for o in options if o.label == f"{first}{GRID_SEPARATOR}{second}")
+        self.blocks(chosen.blocks)
 
-def stem(stage: int) -> str:
+
+GRID_SEPARATOR = " · "
+
+
+def _grid(options: list) -> bool:
+    """True when every option label is "<a> · <b>" and the labels cover every (a, b) pair once."""
+    parts = [o.label.split(GRID_SEPARATOR) for o in options]
+    if len(options) < 4 or any(len(p) != 2 for p in parts):
+        return False
+    firsts, seconds = {p[0] for p in parts}, {p[1] for p in parts}
+    return len(firsts) > 1 and len(seconds) > 1 and len({tuple(p) for p in parts}) == len(firsts) * len(seconds) == len(parts)
+
+
+def stem(stage: int, manifest: dict | None = None) -> str:
     """The file stem of a stage (0-based index), such as 05_evaluate."""
-    return STAGE_FILES[stage][1].removesuffix(".md")
+    return stage_file(manifest or {"report_format": 3}, STAGE_FILES[stage][0]).removesuffix(".md")
 
 
 def render(folder: Path, manifest: dict, stage: int, run_id: str) -> None:
     """Draw stage `stage` (0-based) of a release from its report file."""
-    name = STAGE_FILES[stage][1]
+    name = stage_file(manifest, STAGE_FILES[stage][0])
     page = _page(str(folder), name, (folder / name).stat().st_mtime_ns)
-    view = View(folder, manifest, stem(stage), run_id)
+    view = View(folder, manifest, stem(stage, manifest), run_id)
     view.blocks(page.blocks)
     if page.tabs:
         for tab, (_, blocks) in zip(st.tabs([name for name, _ in page.tabs]), page.tabs, strict=True):

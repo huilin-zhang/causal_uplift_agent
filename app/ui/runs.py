@@ -14,12 +14,12 @@ from app.data.store import Store
 
 STAGES = (
     "ETL", "Treatment", "Data Diagnose", "Estimate", "Evaluate", "Policy",
-    "Budget Optimize", "Online Test", "Record", "Monitor",
+    "Budget Optimize", "Online Test", "Monitor", "Record",
 )
 SHORT_STAGES = STAGES
 PHASES = ("Data", "Data", "Data", "Model", "Model", "Decide", "Decide", "Deploy", "Deploy", "Deploy")
 RECORD_STAGES = ("ETL", "Treatment", "Data diagnose", "Estimate", "Evaluate", "Policy", "Budget optimize",
-                 "Online test", "Record", "Monitor")
+                 "Online test", "Monitor", "Record")
 STATUS = {
     "pass": ("✓", "Passed"),
     "fail": ("×", "Failed"),

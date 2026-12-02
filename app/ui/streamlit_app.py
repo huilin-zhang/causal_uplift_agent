@@ -18,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from app.agents.catalog import experiments_root, registry  # noqa: E402
 from app.agents.record import next_release, read_json, verify  # noqa: E402
-from app.agents.report import REPORT_FORMAT  # noqa: E402
+from app.agents.report import PAGE_FORMAT  # noqa: E402
 from app.core.config import get_settings  # noqa: E402
 from app.data.store import Store  # noqa: E402
 from app.ui import report_view  # noqa: E402
@@ -238,7 +238,7 @@ def render_evidence(run: Run) -> None:
         for name in ("report.md", "round.json", "manifest.json"):
             st.download_button(f"Download {name}", lambda path=run.folder / name: path.read_bytes(),
                                file_name=name, key=f"round_{name}", on_click="ignore")
-        if load_manifest(run.folder).get("report_format", 1) >= REPORT_FORMAT:
+        if load_manifest(run.folder).get("report_format", 1) >= PAGE_FORMAT:
             export = run.folder / "exports" / "report.html"
             if st.button("Build report.html (every stage in one file)", key=f"export_{run.id}"):
                 from app.agents.report_html import export_html
@@ -276,9 +276,9 @@ def render_stage(run: Run, stage: int) -> None:
     )
     if run.record and run.folder:
         manifest = load_manifest(run.folder)
-        if manifest.get("report_format", 1) >= REPORT_FORMAT:
+        if manifest.get("report_format", 1) >= PAGE_FORMAT:
             report_view.render(run.folder, manifest, stage, run.id)
-            if stage == 8:
+            if stage == STAGES.index("Record"):
                 render_evidence(run)
             return
         else:
@@ -286,7 +286,7 @@ def render_stage(run: Run, stage: int) -> None:
                     "is not available. The round report below holds its results.")
             render_evidence(run)
             return
-    if stage == 8:
+    if stage == STAGES.index("Record"):
         render_evidence(run)
     elif run.code == "coupon_30d_retention" and stage == 1:
         st.html("""

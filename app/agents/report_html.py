@@ -14,7 +14,7 @@ from pathlib import Path
 from markdown_it import MarkdownIt
 
 from app.agents.record import digest, verify
-from app.agents.report import STAGE_FILES
+from app.agents.report import STAGE_FILES, stage_file
 from app.agents.report_format import Block, parse, slug, unesc
 
 EXPORTS = "exports"
@@ -110,8 +110,8 @@ def export_html(folder: Path) -> Path:
     builder = _Html(folder)
     title = f"{manifest['experiment_id']} · {manifest['release_id']}"
     nav, sections = [], []
-    for number, (stage, name, _) in enumerate(STAGE_FILES, 1):
-        page = parse((folder / name).read_text(encoding="utf-8"))
+    for number, (stage, _, _) in enumerate(STAGE_FILES, 1):
+        page = parse((folder / stage_file(manifest, stage)).read_text(encoding="utf-8"))
         anchor = f"step-{number}"
         nav.append(f'<a href="#{anchor}">{number} · {escape(stage)}</a>')
         body = builder.blocks(page.blocks)

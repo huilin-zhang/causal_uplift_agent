@@ -1,4 +1,4 @@
-"""Evaluate · report 5, offline policy value: IPW and doubly robust estimates, bootstrap intervals, value by coverage."""
+"""Offline policy value: IPW and doubly robust (AIPW) estimates and paired, stratified bootstrap intervals."""
 
 from __future__ import annotations
 
@@ -6,8 +6,7 @@ import numpy as np
 import pandas as pd
 
 from app.agents.contracts import RoundSpec
-from app.agents.estimate_models import FittedModels, risk_scores
-from app.causal.metrics import tie_key
+from app.agents.estimate_models import FittedModels
 
 
 def policy_nuisance(models: FittedModels, frame: pd.DataFrame) -> dict[str, np.ndarray]:
@@ -91,6 +90,22 @@ def column_draws(matrix: np.ndarray, strata: np.ndarray, reps: int, seed: int) -
     return draws / len(matrix)
 
 
+def resample_weights(strata: np.ndarray, reps: int, seed: int) -> np.ndarray:
+    """The stratified user bootstrap as weights (reps x n): how often each user is drawn in each replicate, / n.
+
+    weights @ matrix gives one row of column means per replicate, the same draws as column_draws with the same
+    seed. One weight matrix serves every policy of a stage, so all of them are compared on paired draws.
+    """
+    rng = np.random.default_rng(seed)
+    n = len(strata)
+    weights = np.zeros((reps, n))
+    for _, indices in pd.Series(np.arange(n)).groupby(strata):
+        position = indices.to_numpy()
+        for i in range(reps):
+            weights[i] += np.bincount(rng.choice(position, size=len(position), replace=True), minlength=n)
+    return weights / n
+
+
 def draw_interval(estimate: float, draws: np.ndarray) -> dict:
     lo, hi = np.quantile(draws, [0.025, 0.975])
     return {"estimate": float(estimate), "lower": float(lo), "upper": float(hi)}
@@ -100,30 +115,3 @@ def ipw_columns(frame: pd.DataFrame, actions: np.ndarray, mu: dict[str, np.ndarr
     zero = np.zeros(len(frame), dtype=int)
     return {metric: ipw(frame, actions, metric, mu) - ipw(frame, zero, metric, mu)
             for metric in ("outcome", "profit", "cost", "gross_value")}
-
-
-def value_by_coverage(models: FittedModels, test: pd.DataFrame, spec: RoundSpec) -> dict:
-    """Evaluator level 5: DR value of Top-K targeting with the benchmark coupon by coverage, pointwise CIs."""
-    arm = spec.online.incumbent_action
-    coverage = np.linspace(0, 1, 11)
-    stable = test["user_id"].to_numpy()
-    scores = {"Uplift model": models.predict(test)[1][:, arm], "Risk ranking": risk_scores(models, test)}
-    mu = policy_nuisance(models, test)
-    columns, labels = [], []
-    for name, score in scores.items():
-        ranking = np.lexsort((stable, -tie_key(score)))
-        for share in coverage:
-            actions = np.zeros(len(test), dtype=int)
-            actions[ranking[:int(round(share * len(test)))]] = arm
-            values = ipw_columns(test, actions, mu)
-            columns += [values["outcome"], values["profit"]]
-            labels += [(name, share, "outcome"), (name, share, "profit")]
-    matrix = np.column_stack(columns)
-    draws = column_draws(matrix, test["stratum"].to_numpy(), spec.bootstrap_reps, spec.seed + 31)
-    curves = {}
-    for i, (name, share, metric) in enumerate(labels):
-        curves.setdefault(name, {}).setdefault(metric, []).append(
-            {"coverage": float(share), **draw_interval(matrix[:, i].mean(), draws[:, i])})
-    return {"action": arm, "curves": curves, "operating_coverage": spec.coverage,
-            "note": "Pointwise 95% intervals. Doubly robust values with logged propensities, per eligible user "
-                    "versus no coupon."}

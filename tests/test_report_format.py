@@ -139,3 +139,16 @@ def test_writer_refuses_bad_and_duplicate_file_names():
 def test_slug_is_ascii_and_stable():
     assert slug("First randomized experiment · randomization strata") == \
         "first-randomized-experiment-randomization-strata"
+
+
+def test_flag_review_box_with_bullets_round_trips():
+    from app.agents.report_format import Doc, parse
+
+    doc = Doc("08_online_test")
+    doc.title("Step 8 · Online test · x · r")
+    doc.text("Source.")
+    doc.review("FLAG", "Final read · Advance", ["First week: +0.44 pp, higher.", "Cost $3.85 per order."])
+    page = parse(doc.files()["08_online_test.md"].decode("utf-8"))
+    box = next(b for b in page.all_blocks() if b.kind == "callout")
+    assert box.items == ["FLAG"] and box.title == "Final read · Advance"
+    assert box.text.split("\n") == ["- First week: +0.44 pp, higher.", r"- Cost \$3.85 per order."]

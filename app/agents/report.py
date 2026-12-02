@@ -130,9 +130,13 @@ def markdown(record: dict) -> str:
 # One Markdown file per pipeline step in the release's results folder, with its figures and long tables
 # beside it (<stem>.<name>.svg / .vl.json / .csv). Each file holds the same sections as the stage page of the
 # web app, which draws these files and nothing else; the Explain step's RAG index cites them one section at a time.
-# Format: app/agents/report_format.py. Builders: app/agents/report_stages.py and report_stages_decide.py.
+# Format: app/agents/report_format.py. Builders: app/agents/report_stages.py, report_stages_policy.py (6, 7),
+# report_stages_online.py (8) and report_stages_decide.py (9, 10).
 
-REPORT_FORMAT = 2  # manifest "report_format"; releases without it were written before the stage files held the pages
+# manifest "report_format": 2 = one file per stage page; 3 = Monitor is stage 9 and Record stage 10 (09_monitor.md,
+# 10_record.md). Releases without it were written before the stage files held the pages.
+REPORT_FORMAT = 3
+PAGE_FORMAT = 2  # the oldest format whose stage files the web app can draw
 
 STAGE_FILES = (  # (stage name in round.json, Markdown file, round.json sections that belong to the step)
     ("ETL", "01_etl.md", ()),
@@ -143,24 +147,34 @@ STAGE_FILES = (  # (stage name in round.json, Markdown file, round.json sections
     ("Policy", "06_policy.md", ("offline_policy", "segment_guardrail")),
     ("Budget optimize", "07_budget_optimize.md", ()),
     ("Online test", "08_online_test.md", ("online",)),
-    ("Record", "09_record.md", ("release_gates", "promotion_gates", "prior_lessons")),
-    ("Monitor", "10_monitor.md", ("monitoring",)),
+    ("Monitor", "09_monitor.md", ("monitoring", "promotion_gates")),
+    ("Record", "10_record.md", ("release_gates", "prior_lessons")),
 )
 STAGE_REPORTS = STAGE_FILES
-RECORD_STEM = "09_record"
+RECORD_STEM = "10_record"
+LEGACY_FILES = {"Record": "09_record.md", "Monitor": "10_monitor.md"}  # report_format 2
+
+
+def stage_file(manifest: dict, stage: str) -> str:
+    """The Markdown file of a stage in a release, by stage name; format-2 releases used the old numbers."""
+    if manifest.get("report_format", 1) < 3 and stage in LEGACY_FILES:
+        return LEGACY_FILES[stage]
+    return next(name for name_, name, _ in STAGE_FILES if name_ == stage)
 
 
 def _builders():
     from app.agents import report_stages as early
     from app.agents import report_stages_decide as late
+    from app.agents import report_stages_online as online
+    from app.agents import report_stages_policy as decide
 
     # (builder, the round.json key whose presence means the step has evidence)
     return (
         (early.etl, ("stages", "ETL")), (early.treatment, ("stages", "Treatment")),
         (early.diagnostics, ("stages", "Data diagnose")), (early.estimate, ("stages", "Estimate")),
-        (early.evaluate, ("record", "evaluation")), (late.policy, ("stages", "Policy")),
-        (late.budget, ("stages", "Budget optimize")), (late.online_test, ("record", "online")),
-        (late.record_stage, None), (late.monitoring, ("record", "monitoring")),
+        (early.evaluate, ("record", "evaluation")), (decide.policy, ("stages", "Policy")),
+        (decide.budget, ("stages", "Budget optimize")), (online.online_test, ("record", "online")),
+        (late.monitoring, ("record", "monitoring")), (late.record_stage, None),
     )
 
 
@@ -193,7 +207,7 @@ def _stage(number: int, ctx) -> dict[str, bytes]:
 
 
 def build_stages(record: dict, spec: dict, fields: dict, data_files=()) -> dict[str, bytes]:
-    """Every stage report except Record (step 9), which lists the hashes of the others: file name -> bytes."""
+    """Every stage report except Record (step 10), which lists the hashes of the others: file name -> bytes."""
     from app.agents.report_stages import Context
 
     ctx = Context(record, spec, fields, set(data_files))
@@ -205,7 +219,7 @@ def build_stages(record: dict, spec: dict, fields: dict, data_files=()) -> dict[
 
 
 def build_record_stage(record: dict, spec: dict, fields: dict, stored: list[dict], data_files=()) -> dict[str, bytes]:
-    """The Record report (step 9). `stored` lists (file, kind, size, sha) of every other file of the release."""
+    """The Record report (step 10). `stored` lists (file, kind, size, sha) of every other file of the release."""
     from app.agents.report_stages import Context
 
     number = next(i for i, (_, name, _) in enumerate(STAGE_FILES, 1) if name == f"{RECORD_STEM}.md")

@@ -25,7 +25,7 @@ coupon_30d_retention/
 - `data/data_generation.md` describes how the data is generated, including the online test data.
 - `data/<release>/` contains one Parquet file per table for the run, including snapshots, assignments,
   delivery, outcomes, true effects, monitoring weeks, and the train, validation, and test splits.
-- `results/<release>/` contains `report.md`, step reports from `01_etl.md` through `10_monitor.md`,
+- `results/<release>/` contains `report.md`, step reports from `01_etl.md` through `10_record.md`,
   `round.json`, `manifest.json` (hashes of results and data files), `model.joblib`, and a copy of `plan.yaml`.
 
 `nsw_job_training/` holds documents only and is not registered until it has `plan/plan.yaml`.

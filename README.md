@@ -90,32 +90,36 @@ Airflow retries a failed task once after 10 minutes, runs one round at a time, a
   3. Treatment ranking: Qini and uplift curves for each coupon arm.
   4. Calibration: best linear predictor slope and bin-level calibration error for each coupon arm.
   5. Inference: Qini against the incumbent on paired bootstrap samples, and stability across training seeds.
-  - The offline policy value against the baseline policy is computed here and shown with the Policy step. The online lift and the promotion gate are shown with the Online Test.
+  - Policy value on the held-out users is shown with the Policy and Budget Optimize steps. The online lift and the promotion gate are shown with the Online Test.
 
 **3 · Decide**
 
 - **Policy**: turns uplift estimates into a rule for who gets which treatment.
-  - Policy types: fixed-coverage (top K), threshold, net-value score, and multiple-action.
-  - Net value is effect times value per outcome, minus cost. Guardrails include incremental ROI, long-term effects, and cannibalization (the treatment pulls in outcomes that would have happened anyway).
+  - Applies each model to the users of the first experiment minus the long-term holdout. Train users are scored by cross-fitted models, so no user is scored by a model that saw them.
+  - Policy types: fixed coverage (top k%, with the best coverage k* where marginal benefit meets marginal cost), threshold (with a calibration check), and net-value score.
+  - Net value is predicted extra gross value minus expected coupon cost. For the score policy, doubly robust curves on held-out users show the extra outcome, coupon cost, cost per extra outcome, net incremental ROI and the guardrails at each coverage.
 - **Budget Optimize**: fits the policy to the budget.
-  - Builds a user-by-treatment value matrix that includes a no-treatment option.
-  - Chooses assignments with a multiple-choice knapsack (best allocation) or a greedy value-per-cost rule (fast).
+  - Builds a user-by-treatment value matrix for each model, with a no-treatment option.
+  - Allocates coupons with a greedy value-per-reserved-cost rule for two strategies: the full budget, and only the top K users from Policy. An exact multiple-choice knapsack solver shows how much value greedy leaves.
+  - Checks each model's solution on held-out users and recommends one strategy and model in an executive summary.
 
 **4 · Deploy**
 
 - **Online Test**: runs a randomized A/B test of the candidate policy against the current policy or a safe baseline.
   - Measures incremental business impact with confidence intervals, and checks guardrails.
-  - Ends with one decision: advance, wait, investigate, or revert.
+  - Shows each outcome at the time it matures and each guardrail week by week, and checks for cannibalization and interference.
+  - Ends with one decision from the plan's rule: advance, hold, wait, investigate, or revert. An outcome whose interval lies wholly on its harmful side is flagged for review.
+- **Monitor**: watches the live policy and can pause it and start a new round.
+  - Data: feature distribution and label maturity.
+  - Treatment: treatment rate, propensity distribution, and overlap.
+  - Effect and policy: segment uplift, policy value, cost per incremental outcome, net value, and long-term guardrails.
+  - Ends with the promotion gate: the seven conditions a release must meet before it serves.
 - **Record** (version control): writes a structured record of the round, which the LLM layer reads, and refreshes the user snapshot.
   - Versions of the data, features, code, model, and policy.
   - Diagnostic, evaluation, and online test evidence behind each promotion decision.
   - The rollback version.
   - A refreshed user snapshot from the ETL step, with each user's treatment history, for the next round.
-  - **MLflow** supports the model-versioning part of the Record step today. After training and evaluation, the pipeline logs parameters, metrics, the scorer artifact, and the benchmark report, then registers the scorer as a new model version. In the normal workflow, passing the quality gates moves the `champion` alias to that version. Scoring loads the champion, and `previous_champion` identifies the version available for rollback. [MLflow Tracking](https://www.mlflow.org/docs/latest/tracking/) · [MLflow Model Registry](https://www.mlflow.org/docs/latest/registry/)
-- **Monitor**: watches the live policy and can pause it and start a new round.
-  - Data: feature distribution and label maturity.
-  - Treatment: treatment rate, propensity distribution, and overlap.
-  - Effect and policy: segment uplift, policy value, cost per incremental outcome, net value, and long-term guardrails.
+  - **MLflow** supports the model-versioning part of the Record step today. Each round logs one parent run with its parameters, the model file and the stage reports, plus one nested run per candidate learner with its metrics. The selected model is registered as a new version of `<experiment>-uplift`. Which release is live is set by `run_pipeline promote` and `rollback`, which record the change in the release files. [MLflow Tracking](https://www.mlflow.org/docs/latest/tracking/) · [MLflow Model Registry](https://www.mlflow.org/docs/latest/registry/)
 
 ### LLM layer
 
@@ -132,16 +136,16 @@ app/
 ├── causal      experiment checks, learners, metrics, bootstrap, benchmark, selector, policy
 ├── agents      round system: one file per pipeline step (etl, treatment_*, diagnose, estimate_*, evaluate_*,
 │               policy, budget_optimize, online_test, record, monitor, report, explain*) and ml_workflow, which runs them
-├── services    API dependencies and scoring, SQL, knowledge, memory, model registry
+├── services    SQL, knowledge, memory, MLflow round logging
 ├── llm         LLM-layer plugins; RAG over docs/tech knowledge (local only) and experiments/ is built in (llm.plugins in configs/base.yaml)
 ├── data        simulation, SQLite store, public dataset loaders
-├── api         FastAPI service
+├── api         FastAPI service: /health and the /rounds routes
 └── ui          Streamlit dashboard
 experiments/    one folder per experiment, created from _template (see experiments/README.md):
                 plan/ (plan.yaml, which the pipeline reads, and plan.md generated from it),
                 data/ (simulator, data_generation.md, data/<release>/) and results/<release>/ (step reports)
 pipelines/      run_pipeline: create an experiment, render its plan, run, verify, ask the LLM layer,
-                promote or roll back; quality gates
+                promote or roll back
 configs/        system settings and simulation parameters
 docs/           local only, not in this repository: knowledge cards for retrieval and figure scripts
 infra/          Dockerfile, Airflow DAG

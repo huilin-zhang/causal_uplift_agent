@@ -6,7 +6,7 @@ import re
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
-from typing import Protocol
+from typing import Literal, Protocol
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import numpy as np
@@ -59,8 +59,29 @@ class Targets(FrozenSpec):
     guardrails: tuple[Target, ...] = Field(min_length=1)
 
 
+class OnlineOutcome(FrozenSpec):
+    """One outcome of the policy test, with the window after treatment start in which it is counted.
+
+    A weekly outcome is read in every 7-day week from treatment start to end_hours. The label is mature
+    end_hours + label_lag_hours after treatment start. `better` says which direction is good; a descriptive
+    outcome compares different users in each arm (such as users who ordered) and never raises a flag.
+    """
+    name: str
+    category: Literal["Primary", "Secondary", "Guardrail", "Long-term"]
+    label: str = ""                          # short name shown in the outcome chart
+    window: str                              # the window in words, for the outcome windows table
+    start_hours: int = Field(default=0, ge=0)
+    end_hours: int = Field(gt=0)
+    weekly: bool = False
+    better: Literal["higher", "lower"] = "higher"
+    descriptive: bool = False
+    table_only: bool = False                 # shown in the table, not in the chart
+
+
 class OnlineSpec(FrozenSpec):
     assignment_field: str | None = None
+    treatment_definition: str = ""           # the policy test's treatment, as LaTeX (plan section 2)
+    outcomes: tuple[OnlineOutcome, ...] = ()
     users: int = Field(ge=500)
     minimum_lift: float = Field(ge=0)  # smallest primary lift worth detecting; the test is sized for it
     power: float = Field(default=0.8, gt=0, lt=1)
@@ -227,6 +248,15 @@ class RoundSpec(FrozenSpec):
             else:
                 return False
         return True
+
+    def setting(self, path: str):
+        """The value a dotted path such as online.operating_limits.checkout_error names."""
+        if not self.has_setting(path):
+            raise KeyError(path)
+        value = self
+        for part in path.split("."):
+            value = value[part] if isinstance(value, dict) else getattr(value, part)
+        return value
 
 
 @dataclass

@@ -1,5 +1,5 @@
 """Runs one round through the ten pipeline steps: ETL, Treatment, Data diagnose, Estimate, Evaluate,
-Policy, Budget optimize, Online test, Record and Monitor. Experiment adapters supply data and delivery."""
+Policy, Budget optimize, Online test, Monitor and Record. Experiment adapters supply data and delivery."""
 
 from __future__ import annotations
 
@@ -198,7 +198,7 @@ def stored_files(folder: Path, data: Path, skip: tuple[str, ...]) -> list[dict]:
 
 
 def write_stage_reports(folder: Path, data: Path, record: dict, spec: dict, fields: dict) -> None:
-    """Write the stage reports (Markdown, figures, long tables). Record (step 9) comes last because it lists
+    """Write the stage reports (Markdown, figures, long tables). Record (step 10) comes last because it lists
     the hashes of every other file; it cannot list itself or manifest.json, which is written after it."""
     data_files = sorted(p.name for p in data.iterdir() if p.is_file())
     for name, content in build_stages(record, spec, fields, data_files).items():
@@ -330,11 +330,10 @@ def _execute(spec: RoundSpec, adapter: ExperimentAdapter, folder: Path, data: Pa
         treatment_assignment,
         treatment_snapshot,
     )
-    from app.agents.budget_optimize import budget_report
-    from app.agents.evaluate_scorecard import candidate_predictions
-    from app.agents.evaluate_value import policy_nuisance, value_by_coverage
+    from app.agents.budget_optimize import budget_stage
+    from app.agents.evaluate_value import policy_nuisance
     from app.agents.monitor import weekly_monitoring
-    from app.agents.policy import compare_rules
+    from app.agents.policy import policy_stage
 
     first_at, first_read, online_at, final_read, next_at = dates
     stages = record["stages"]
@@ -449,17 +448,15 @@ def _execute(spec: RoundSpec, adapter: ExperimentAdapter, folder: Path, data: Pa
     extra_test = {"h2o_uplift_forest": h2o["predictions"]["test"]} if h2o["status"] == "fitted" else None
     limits = adapter.limits(test)
     evaluation = model_scorecard(models, test, spec, truth, outside, extra_test)
-    evaluation["value_by_coverage"] = value_by_coverage(models, test, spec)
     evaluation["seed_study"] = seed_study(models, train, test, spec, truth, outside, limits, evaluation)
     record["evaluation"] = evaluation
     stages["Evaluate"] = {"status": "pass", "support": heldout_support, **record["model_selection"]}
     clock = _timer(record, "Evaluate", clock)
-    stages["Policy"] = {"status": "recorded", "objective": "Maximize expected incremental gross value less cost for actions with positive primary uplift",
-                        "incumbent": "Control risk ranking with a fixed action",
-                        "coverage_cap": spec.coverage, "fallback": "Control",
-                        "rules": compare_rules(models, test, limits, spec, outside),
-                        "predicted_by_action": {spec.actions[a].name: float(e.mean()) for a, e in
-                                                enumerate(candidate_predictions(models, test, None)[models.selected][1].T)}}
+    # 6 · Policy: fixed coverage, threshold and score policies on the N users (sample minus the long-term holdout).
+    stages["Policy"], population, weights = policy_stage(
+        main, train, test, models, spec, evaluation, adapter.limits,
+        lambda frame: support(train, frame, spec.features)[0], int(joined["group"].eq(-1).sum()))
+    # The frozen candidate and incumbent policies of the online test, on the held-out test users.
     candidate, candidate_plan = policy_arrays(models, test, limits, spec, outside)
     incumbent, incumbent_plan = policy_arrays(models, test, limits, spec, outside, incumbent=True)
     record["offline_policy"] = evaluate_policy(test, candidate, incumbent, spec, policy_nuisance(models, test))
@@ -467,8 +464,9 @@ def _execute(spec: RoundSpec, adapter: ExperimentAdapter, folder: Path, data: Pa
     save_frame(folder, "heldout_policy_actions",
                pd.DataFrame({"user_id": test["user_id"], "candidate": candidate, "incumbent": incumbent}))
     clock = _timer(record, "Policy", clock)
-    stages["Budget optimize"] = {"status": "pass", "candidate": candidate_plan, "incumbent": incumbent_plan,
-                                  "comparison": budget_report(models, test, limits, spec, outside)}
+    # 7 · Budget optimize: the value matrix of each model, solved for the full budget and for the top K users.
+    stages["Budget optimize"] = {**budget_stage(population, stages["Policy"], test, models, spec, weights),
+                                 "candidate": candidate_plan, "incumbent": incumbent_plan}
     clock = _timer(record, "Budget optimize", clock)
 
     if set(online["user_id"]) & set(initial["user_id"]):
@@ -476,7 +474,9 @@ def _execute(spec: RoundSpec, adapter: ExperimentAdapter, folder: Path, data: Pa
     downloaded = load_model(folder / "model.joblib")
     if not np.array_equal(models.predict(online)[1], downloaded.predict(online)[1]):
         raise RoundBlocked("Frozen model failed shadow scoring parity.")
-    online_trial, online_report = run_online(online, train, models, adapter, spec, online_at, final_read)
+    model_version = f"{record['release_id']}/{models.selected}@{digest(folder / 'model.joblib')[:12]}"
+    online_trial, online_report = run_online(online, train, models, adapter, spec, online_at, final_read,
+                                             model_version)
     save_trial(data, "online", online_trial)
     record.update(online=online_report, decision=online_report["decision"])
     stages["Online test"] = {"status": online_report["decision"], "population": len(online),
@@ -485,7 +485,8 @@ def _execute(spec: RoundSpec, adapter: ExperimentAdapter, folder: Path, data: Pa
     clock = _timer(record, "Online test", clock)
 
     exposure = online.merge(online_trial.deliveries[["user_id", "delivered", "delivered_time"]], on="user_id")
-    # 9 · Record: the ETL step refreshes the snapshot with exposure history; run_round adds the manifest.
+    # 10 · Record: the ETL step refreshes the snapshot with exposure history; run_round adds the manifest. It is
+    # computed before Monitor, which reads the refreshed snapshot, but Monitor is stage 9 and is listed first.
     refreshed = etl.extract(adapter, "refresh", len(online), spec.seed + 115, next_at, exposure).sort_values("user_id")
     refresh = etl.check(refreshed, spec, next_at)
     stages["Record"] = {"refreshed_snapshot": refresh}
@@ -508,6 +509,7 @@ def _execute(spec: RoundSpec, adapter: ExperimentAdapter, folder: Path, data: Pa
     record["monitoring"]["weekly"] = weekly_monitoring(train, models, adapter, spec, next_at + pd.Timedelta(days=7),
                                                        online_report["decision"] == "advance", data)
     stages["Monitor"] = {"status": record["monitoring"]["status"]}
+    stages["Record"] = stages.pop("Record")
     _timer(record, "Monitor", clock)
     record["promotion_gates"] = promotion_gates(record, spec)
 

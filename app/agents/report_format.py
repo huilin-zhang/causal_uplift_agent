@@ -14,7 +14,7 @@ conventions so the web app can draw it with tabs, metric tiles, review boxes and
                                                  <!-- end options -->
     #### Expand: <label>                          an expandable section; ends with <!-- end options -->
     > [!KIND] <title>                            a callout: METRICS (lines "> - Label: value"), PASS, WAIT,
-                                                 FAIL (review boxes), NOTE, WARNING, SUCCESS, BOX (bordered
+                                                 FAIL, FLAG (review boxes; body lines "> - " are bullets), NOTE, WARNING, SUCCESS, BOX (bordered
                                                  Markdown with $$ math) and DETAILS (one fenced code block)
     ![alt](<stem>.<name>.svg)                    a figure; a same-named .vl.json holds the interactive spec.
                                                  Several image links in one paragraph form one row.
@@ -40,7 +40,7 @@ from dataclasses import dataclass, field
 from app.agents.report_charts import spec_bytes, svg_bytes
 
 MAX_ROWS = 25
-KINDS = {"METRICS", "PASS", "WAIT", "FAIL", "NOTE", "WARNING", "SUCCESS", "BOX", "DETAILS"}
+KINDS = {"METRICS", "PASS", "WAIT", "FAIL", "FLAG", "NOTE", "WARNING", "SUCCESS", "BOX", "DETAILS"}
 END_OPTIONS = "<!-- end options -->"
 NAME = re.compile(r"^[a-z0-9_]+$")
 IMAGE = re.compile(r"^!\[([^\]]*)\]\(([^)\s]+\.svg)\)$")
@@ -164,6 +164,12 @@ class Doc:
 
     def verdict(self, passed: bool | None, title: str, body: str) -> None:
         self._callout("PASS" if passed else "WAIT" if passed is None else "FAIL", esc(title), [esc(body)])
+
+    def review(self, kind: str, title: str, bullets: list[str]) -> None:
+        """A review box (PASS, WAIT, FAIL or FLAG) whose body is a bullet list."""
+        if kind not in ("PASS", "WAIT", "FAIL", "FLAG"):
+            raise ValueError(f"Not a review box: {kind}")
+        self._callout(kind, esc(title), [f"- {esc(line)}" for line in bullets])
 
     def note(self, text: str, kind: str = "NOTE") -> None:
         self._callout(kind, "", [esc(text)])

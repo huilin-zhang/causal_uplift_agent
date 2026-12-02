@@ -232,7 +232,7 @@ def treatment(doc: Doc, ctx: Context) -> None:
          "threshold band × lifecycle.", "What we do": "Same assignment probabilities in every stratum; "
          "post-stratified estimates and segment reads in stage 4."},
         {"Issue": "Repeated treatment", "This round": "First exposure: prior_delivery_count = 0 for every user.",
-         "What we do": "The refreshed snapshot (stage 9, Record) records delivery count and days since delivery."},
+         "What we do": "The refreshed snapshot (stage 10, Record) records delivery count and days since delivery."},
         {"Issue": "Delayed feedback", "This round": f"Primary label matures {stage['primary_window_h']} + "
          f"{stage.get('label_lag_h', 24)} h after assignment; the long-window outcome at "
          f"{stage.get('long_window_h', 672)} + {stage.get('label_lag_h', 24)} h.",

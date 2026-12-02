@@ -18,7 +18,7 @@ from app.core.config import ROOT
 
 DAG_FILE = ROOT / "infra" / "airflow" / "dags" / "uplift_round.py"
 STAGES = ("Treatment", "Data diagnose", "Estimate", "Evaluate", "Policy", "Budget optimize", "Online test",
-          "Record", "Monitor")  # the steps build_round runs; prepare_data runs the ETL step
+          "Monitor", "Record")  # the steps build_round runs; prepare_data runs the ETL step
 TRIGGERS = {"weekly": "Scheduled (Airflow)", "ui": "Manual (web app)", "demo": "Manual (CLI / Docker)",
             "ci": "CI test"}
 
@@ -111,7 +111,7 @@ def render(runs: list) -> None:
           "prepare_data" -> "Staged data" [style=dashed]; "Staged data" -> "build_round" [style=dashed];
           {edges}
           "build_round" -> "Treatment" [style=dashed, arrowhead=none];
-          "Monitor" -> "Release folder" [style=dashed]; "build_round" -> "MLflow registry" [style=dashed,
+          "Record" -> "Release folder" [style=dashed]; "build_round" -> "MLflow registry" [style=dashed,
             label="UPLIFT_REGISTER_MLFLOW=1", fontsize=9];
         }}""", width="stretch")
 

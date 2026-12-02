@@ -1,19 +1,276 @@
-"""Policy · turns uplift estimates into a decision rule for who gets which treatment."""
+"""Policy · stage 6: who gets which coupon, under three kinds of policy (fixed coverage, threshold, score).
+
+Every policy is applied to the N users of the first experiment that are not in the long-term holdout. The models
+were fit on the train users, so those users are scored by cross-fitted models (each user by a model that did not
+see them); validation and test users are scored by the round's models. Observed values (Tab 3) are doubly robust
+estimates on the held-out test users only, the one group whose outcomes no model was fit on.
+"""
 
 from __future__ import annotations
+
+from dataclasses import dataclass
 
 import numpy as np
 import pandas as pd
 
-from app.agents.budget_optimize import allocate
+from app.agents.budget_optimize import allocate, allocation_log
 from app.agents.contracts import RoundSpec
-from app.agents.estimate_models import FittedModels, risk_scores
-from app.agents.evaluate_value import column_draws, draw_interval, ipw_columns, policy_nuisance
+from app.agents.estimate_models import FittedModels, fit_models, risk_scores
+from app.agents.evaluate_value import ipw, ipw_columns, policy_nuisance, resample_weights
 from app.causal.metrics import tie_key
 
+POLICY_MODELS = ("s_learner", "t_learner", "x_learner", "uplift_tree", "causal_forest")
+SCORED_MODELS = ("constant", *POLICY_MODELS)   # the budget optimizer adds the Constant effect benchmark
+CROSS_FOLDS = 5
+COVERAGE_STEPS = 100                            # fixed coverage: steps of 1% of N
+SCORE_COVERAGE = (0.0, 0.01, *(round(0.05 * k, 2) for k in range(1, 21)))   # score policy: 0%, 1%, 5%, 10%, … 100%
+GUARDRAILS = (  # (key, label, data column, plan limit path or None)
+    ("delivery_failure", "Delivery failure", "delivered", "online.max_delivery_failure"),
+    ("checkout_error", "Checkout errors", "checkout_error", "online.operating_limits.checkout_error"),
+    ("cancel_or_refund", "Cancel or refund", "cancel_or_refund", "online.operating_limits.cancel_or_refund"),
+    ("manual_tickets", "Manual support tickets", "manual_tickets", None),
+    ("profit", "Average profit per user", "profit", None),
+)
+
+# Proposed rule for trusting a model's cut-off (not yet confirmed by the experiment owner). While CONFIRMED is False
+# the page shows each model's measured values against the rule and the check stays "Waiting".
+CALIBRATION_RULE = {"slope_interval_contains": 1.0, "slope_interval_excludes": 0.0,
+                    "error_below": "constant"}
+CONFIRMED = False
+
+
+@dataclass
+class Population:
+    """The N users a policy is applied to, sorted by user ID, with each model's predictions."""
+
+    frame: pd.DataFrame
+    effects: dict[str, np.ndarray]   # model -> (N, actions) predicted effect against no coupon (column 0 is 0)
+    gross: np.ndarray                # (N, actions) predicted extra gross value against no coupon, US$
+    cost: np.ndarray                 # (N, actions) expected coupon cost, US$
+    limits: np.ndarray               # (N, actions) reserved cost: the coupon's face value, US$
+    outside: np.ndarray              # (N,) features outside the range seen in training
+    test: np.ndarray                 # (N,) held-out test user
+    cross_fitted: np.ndarray         # (N,) train user, scored out of fold
+
+    @property
+    def users(self) -> np.ndarray:
+        return self.frame["user_id"].to_numpy()
+
+    def net(self) -> np.ndarray:
+        return self.gross - self.cost
+
+
+def population(main: pd.DataFrame, train: pd.DataFrame, test: pd.DataFrame, models: FittedModels,
+               spec: RoundSpec, limits_of, outside_of) -> Population:
+    """Predictions of every scored model for the N users; train users cross-fitted in CROSS_FOLDS folds."""
+    frame = main.sort_values("user_id").reset_index(drop=True)
+    users = frame["user_id"].to_numpy()
+    limits = limits_of(frame)
+    effects = {name: models.predict(frame, name)[1].copy() for name in SCORED_MODELS}
+    gross, cost, _ = models.economics(frame, limits)
+    train = train.sort_values("user_id").reset_index(drop=True)
+    fold = np.random.default_rng(spec.seed + 41).permutation(len(train)) % CROSS_FOLDS
+    position = pd.Series(np.arange(len(frame)), index=users)
+    for k in range(CROSS_FOLDS):
+        fitted = fit_models(train[fold != k].reset_index(drop=True), spec)
+        rows = position.loc[train.loc[fold == k, "user_id"]].to_numpy()
+        part = frame.iloc[rows]
+        # The Constant effect has no per-user fit; fold means would give each fold its own level and rank by fold.
+        for name in SCORED_MODELS[1:]:
+            effects[name][rows] = fitted.predict(part, name)[1]
+        gross[rows], cost[rows], _ = fitted.economics(part, limits[rows])
+    in_train = np.isin(users, train["user_id"].to_numpy())
+    return Population(frame, effects, gross, cost, limits, outside_of(frame), np.isin(users, test["user_id"].to_numpy()),
+                      in_train)
+
+
+# Tab 1 · Fixed coverage ---------------------------------------------------------------------------
+
+def coverage_order(pop: Population, name: str, arm: int) -> np.ndarray:
+    """Users from the highest to the lowest predicted effect of `arm`; ties by user ID."""
+    return np.lexsort((pop.users, -tie_key(pop.effects[name][:, arm])))
+
+
+def fixed_coverage(pop: Population, spec: RoundSpec, names=SCORED_MODELS) -> dict:
+    """Best coverage k* per model and coupon arm: the top-k share with the highest predicted total profit."""
+    n = len(pop.users)
+    edges = np.round(np.arange(COVERAGE_STEPS + 1) * n / COVERAGE_STEPS).astype(int)
+    out = {}
+    for name in names:
+        out[name] = {}
+        for arm in range(1, len(spec.actions)):
+            order = coverage_order(pop, name, arm)
+            benefit = np.r_[0.0, np.cumsum(pop.gross[order, arm])][edges]
+            cost = np.r_[0.0, np.cumsum(pop.cost[order, arm])][edges]
+            profit = benefit - cost
+            best = int(np.argmax(profit))    # the smallest coverage with the highest profit; 0 when none pays
+            size = np.diff(edges)
+            out[name][str(arm)] = {
+                "best_coverage": best / COVERAGE_STEPS, "users": int(edges[best]), "benefit": float(benefit[best]),
+                "cost": float(cost[best]), "profit": float(profit[best]),
+                "curve": [{"coverage": (j + 1) / COVERAGE_STEPS, "marginal_benefit": float(b), "marginal_cost": float(c)}
+                          for j, (b, c) in enumerate(zip(np.diff(benefit) / size, np.diff(cost) / size, strict=True))]}
+    return out
+
+
+def best_cap(fixed: dict, name: str) -> tuple[int, str | None]:
+    """A model's coverage cap K for the budget optimizer: its k* for the coupon arm with the highest total profit."""
+    arm, best = max(fixed[name].items(), key=lambda item: (item[1]["profit"], -int(item[0])))
+    return (best["users"], arm) if best["profit"] > 0 else (0, None)
+
+
+# Tab 2 · Threshold --------------------------------------------------------------------------------
+
+def effect_spread(pop: Population, spec: RoundSpec) -> dict:
+    out = {}
+    for name in POLICY_MODELS:
+        out[name] = {}
+        for arm in range(1, len(spec.actions)):
+            values = pop.effects[name][:, arm]
+            q1, q2, q3 = np.quantile(values, [0.25, 0.5, 0.75])
+            out[name][str(arm)] = {"mean": float(values.mean()), "q1": float(q1), "median": float(q2), "q3": float(q3)}
+    return out
+
+
+def calibration_check(evaluation: dict, spec: RoundSpec) -> dict:
+    """The proposed rule for trusting a cut-off, per model and coupon arm, from the stage 5 calibration results."""
+    models = evaluation.get("models", {})
+    benchmark = models.get(CALIBRATION_RULE["error_below"], {}).get("calibration_error_by_arm", {})
+    rows = []
+    for name in POLICY_MODELS:
+        model = models.get(name, {})
+        for arm in range(1, len(spec.actions)):
+            blp = (model.get("blp_by_arm") or {}).get(str(arm))
+            error = (model.get("calibration_error_by_arm") or {}).get(str(arm))
+            base = benchmark.get(str(arm))
+            slope = (blp is not None and blp["lower"] <= CALIBRATION_RULE["slope_interval_contains"] <= blp["upper"]
+                     and not blp["lower"] <= CALIBRATION_RULE["slope_interval_excludes"] <= blp["upper"])
+            below = error is not None and base is not None and error["estimate"] < base["estimate"]
+            rows.append({"model": name, "arm": arm, "blp": blp, "error": error, "benchmark_error": base,
+                         "slope_ok": bool(slope), "error_ok": bool(below), "passed": bool(slope and below)})
+    passed = sum(row["passed"] for row in rows)
+    return {"rule": CALIBRATION_RULE, "confirmed": CONFIRMED, "threshold": spec.effect_threshold, "rows": rows,
+            "passed": passed, "status": ("Pass" if passed else "Flag") if CONFIRMED else "Waiting"}
+
+
+# Tab 3 · Score ------------------------------------------------------------------------------------
+
+def net_values(effects: np.ndarray, gross: np.ndarray, cost: np.ndarray, outside: np.ndarray) -> np.ndarray:
+    """Value_ik = predicted extra gross value − expected coupon cost; 0 where the predicted effect is not positive,
+    for users outside the training support, and for no coupon."""
+    values = gross - cost
+    values[effects <= 0] = 0.0
+    values[outside, :] = 0.0
+    values[:, 0] = 0.0
+    return values
+
+
+def best_actions(values: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Each user's action with the highest net value score (no coupon when no coupon scores above 0), and the score."""
+    best = values[:, 1:].argmax(axis=1) + 1
+    score = values[np.arange(len(values)), best]
+    best = np.where(score > 0, best, 0)
+    return best, np.where(best > 0, score, 0.0)
+
+
+def guardrail_surfaces(train: pd.DataFrame, n: int, arms: int) -> dict[str, np.ndarray]:
+    """Fixed nuisance surfaces for the guardrail levels: each arm's train mean. With known propensities any fixed
+    surface keeps the doubly robust estimate unbiased; the arm means keep its variance low."""
+    out = {}
+    for key, _, column, _ in GUARDRAILS:
+        if key in ("delivery_failure", "profit"):
+            continue
+        means = train.groupby("group")[column].mean().reindex(range(arms)).fillna(0).to_numpy(float)
+        out[column] = np.tile(means, (n, 1))
+    return out
+
+
+def policy_columns(test: pd.DataFrame, actions: np.ndarray, mu: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
+    """Per-user doubly robust terms of one policy on the test users: increments against no coupon for the outcome,
+    coupon cost and profit; levels for the guardrails; and the two sums behind the delivery failure rate."""
+    columns = {f"inc_{k}": v for k, v in ipw_columns(test, actions, mu).items() if k != "gross_value"}
+    for key, _, column, _ in GUARDRAILS:
+        if key != "delivery_failure":
+            columns[f"level_{key}"] = ipw(test, actions, column, mu)
+    # Delivery failure is the share of issued coupons not delivered, read among the users the policy gives one.
+    issued = (actions > 0) & (test["action"].to_numpy() == actions)
+    weight = issued / test["propensity"].to_numpy()
+    columns["fail_num"] = weight * (1 - test["delivered"].astype(float).to_numpy())
+    columns["fail_den"] = weight
+    return columns
+
+
+def interval(estimate: float, draws: np.ndarray) -> dict:
+    lo, hi = np.quantile(draws, [0.025, 0.975])
+    return {"estimate": float(estimate), "lower": float(lo), "upper": float(hi)}
+
+
+def ratio(numerator: np.ndarray, denominator: np.ndarray, num_draws: np.ndarray, den_draws: np.ndarray) -> dict | None:
+    """A ratio of two means with its bootstrap interval (the ratio recomputed in each draw); None if undefined."""
+    if denominator.mean() <= 0 or not (den_draws > 0).all():
+        return None
+    return interval(numerator.mean() / denominator.mean(), num_draws / den_draws)
+
+
+def score_curves(pop: Population, test: pd.DataFrame, train: pd.DataFrame, models: FittedModels, spec: RoundSpec,
+                 weights: np.ndarray) -> dict:
+    """Policy value and guardrails of the score policy at top k, per model, on the held-out test users."""
+    rows = np.flatnonzero(pop.test)
+    if not np.array_equal(pop.users[rows], test["user_id"].to_numpy()):
+        raise ValueError("Test users must be sorted by user ID.")
+    n = len(rows)
+    mu = {**policy_nuisance(models, test), **guardrail_surfaces(train, n, len(spec.actions))}
+    out = {}
+    for name in POLICY_MODELS:
+        effects = pop.effects[name][rows]
+        values = net_values(effects, pop.gross[rows], pop.cost[rows], pop.outside[rows])
+        best, score = best_actions(values)
+        ranking = np.lexsort((test["user_id"].to_numpy(), -tie_key(score)))
+        points, matrices, predicted, treated = [], [], [], []
+        for share in SCORE_COVERAGE:
+            actions = np.zeros(n, dtype=int)
+            top = ranking[:int(round(share * n))]
+            actions[top] = best[top]
+            columns = policy_columns(test, actions, mu)
+            matrices.append(np.column_stack(list(columns.values())))
+            predicted.append(float(effects[np.arange(n), actions].mean()))
+            treated.append(int((actions > 0).sum()))
+        keys = list(columns)
+        matrix = np.hstack(matrices)
+        draws = weights @ matrix
+        width = len(keys)
+        for j, share in enumerate(SCORE_COVERAGE):
+            block, sample = matrix[:, j * width:(j + 1) * width], draws[:, j * width:(j + 1) * width]
+
+            def stat(key, block=block, sample=sample, keys=keys):
+                i = keys.index(key)
+                return interval(block[:, i].mean(), sample[:, i])
+
+            outcome, cost, profit = stat("inc_outcome"), stat("inc_cost"), stat("inc_profit")
+            clear = outcome["lower"] > 0 or outcome["upper"] < 0
+            c, p = keys.index("inc_cost"), keys.index("inc_profit")
+            guard = {key: stat(f"level_{key}") for key, *_ in GUARDRAILS if key != "delivery_failure"}
+            f, d = keys.index("fail_num"), keys.index("fail_den")
+            guard["delivery_failure"] = ratio(block[:, f], block[:, d], sample[:, f], sample[:, d])
+            points.append({"coverage": share, "users_with_coupon": treated[j], "predicted": predicted[j],
+                           "outcome": outcome, "cost": cost, "profit": profit,
+                           "cost_per_outcome": cost["estimate"] / outcome["estimate"] if outcome["estimate"] > 0 else None,
+                           "outcome_clear_of_zero": bool(clear),
+                           "net_iroi": ratio(block[:, p], block[:, c], sample[:, p], sample[:, c]),
+                           "guardrails": guard})
+        out[name] = {"actions": {spec.actions[a].name: int((best == a).sum()) for a in range(len(spec.actions))},
+                     "points": points}
+    limits = {key: spec.setting(path) if path else None for key, _, _, path in GUARDRAILS}
+    return {"users": n, "coverage": list(SCORE_COVERAGE), "models": out, "guardrail_limits": limits,
+            "harm_margin": spec.online.harm_margin}
+
+
+# Frozen candidate policy (used by the online test and the release scorer) ------------------------
 
 def policy_arrays(models: FittedModels, frame: pd.DataFrame, limits: np.ndarray, spec: RoundSpec,
-                  outside: np.ndarray, *, incumbent: bool = False) -> tuple[np.ndarray, dict]:
+                  outside: np.ndarray, *, incumbent: bool = False, log: dict | None = None) -> tuple[np.ndarray, dict]:
+    """The frozen policy's action per user. With `log`, also fills log["effects"] (predicted effect of each
+    coupon), log["reason"] (why the user got or did not get a coupon) and log["priority"] (greedy order)."""
     gross, cost, effects = models.economics(frame, limits)
     net = gross - cost
     budget = spec.budget_per_user * len(frame)
@@ -25,7 +282,12 @@ def policy_arrays(models: FittedModels, frame: pd.DataFrame, limits: np.ndarray,
     else:
         values[effects <= 0] = 0.0
     values[outside, :] = 0
-    actions = allocate(values, limits, budget, cap)
+    if log is None:
+        actions = allocate(values, limits, budget, cap)
+    else:
+        actions, reason, priority = allocation_log(values, limits, budget, cap)
+        reason[outside] = "outside training support"
+        log.update(effects=effects, reason=reason, priority=priority)
     active = np.flatnonzero(actions)
     keys = (active, actions[active])
     spent = float(limits[keys].sum())
@@ -40,46 +302,19 @@ def policy_arrays(models: FittedModels, frame: pd.DataFrame, limits: np.ndarray,
     return actions, result
 
 
-def compare_rules(models: FittedModels, test: pd.DataFrame, limits: np.ndarray, spec: RoundSpec,
-                  outside: np.ndarray) -> dict:
-    """Stage 6: candidate decision rules on the same held-out users, valued against no coupon (DR)."""
-    gross, cost, effects = models.economics(test, limits)
-    net = gross - cost
-    arm = spec.online.incumbent_action
-    n = len(test)
-    rows = np.arange(n)
-    cap = int(np.floor(spec.coverage * n))
-    stable = test["user_id"].to_numpy()
-    rules = {}
-    top = np.zeros(n, dtype=int)
-    top[np.lexsort((stable, -tie_key(effects[:, arm])))[:cap]] = arm
-    rules[f"Top-K uplift ({spec.actions[arm].name}, top {spec.coverage:.0%})"] = top
-    best = effects[:, 1:].argmax(axis=1) + 1
-    rules[f"Threshold (best uplift > {spec.effect_threshold * 100:.0f} pp)"] = np.where(
-        effects[rows, best] > spec.effect_threshold, best, 0)
-    best_net = net[:, 1:].argmax(axis=1) + 1
-    positive = (net[rows, best_net] > 0) & (effects[rows, best_net] > 0) & ~outside
-    rules["Net-value score (no budget)"] = np.where(positive, best_net, 0)
-    rules["Net value + budget (candidate)"], _ = policy_arrays(models, test, limits, spec, outside)
-    rules[f"Risk ranking + {spec.actions[spec.online.incumbent_action].name} (incumbent)"], _ = policy_arrays(
-        models, test, limits, spec, outside, incumbent=True)
-    for uniform in range(1, len(spec.actions)):
-        rules[f"Everyone: {spec.actions[uniform].name}"] = np.full(n, uniform)
-    metrics = ("outcome", "profit", "cost", "gross_value")
-    mu = policy_nuisance(models, test)
-    matrix = np.column_stack([ipw_columns(test, actions, mu)[metric] for actions in rules.values() for metric in metrics])
-    draws = column_draws(matrix, test["stratum"].to_numpy(), spec.bootstrap_reps, spec.seed + 37)
-    out = []
-    for r, (name, actions) in enumerate(rules.items()):
-        means, sample = matrix[:, 4 * r:4 * r + 4].mean(axis=0), draws[:, 4 * r:4 * r + 4]
-        roi = draw_interval(means[1] / means[2], sample[:, 1] / sample[:, 2]) if (sample[:, 2] > 0).all() else None
-        out.append({"rule": name, "coverage": float((actions > 0).mean()),
-                    "actions": {spec.actions[a].name: int((actions == a).sum()) for a in range(len(spec.actions))},
-                    "incremental_orderers": draw_interval(means[0], sample[:, 0]),
-                    "incremental_profit": draw_interval(means[1], sample[:, 1]),
-                    "incremental_cost": draw_interval(means[2], sample[:, 2]), "net_iroi": roi,
-                    "expected_net": float(net[rows, actions].sum() / n)})
-    return {"rules": out, "users": n, "threshold": spec.effect_threshold,
-            "predicted_mean_effect": {spec.actions[a].name: float(effects[:, a].mean()) for a in range(1, len(spec.actions))},
-            "note": "Doubly robust value per eligible user against no coupon; 95% paired bootstrap. Net iROI = "
-                    "incremental profit / incremental coupon cost."}
+def policy_stage(main: pd.DataFrame, train: pd.DataFrame, test: pd.DataFrame, models: FittedModels,
+                 spec: RoundSpec, evaluation: dict, limits_of, outside_of, holdout: int) -> tuple[dict, Population, np.ndarray]:
+    """Stage 6: the three kinds of policy. Returns the stage record, the population and the bootstrap weights."""
+    pop = population(main, train, test, models, spec, limits_of, outside_of)
+    weights = resample_weights(test["stratum"].to_numpy(), spec.bootstrap_reps, spec.seed + 43)
+    stage = {"status": "recorded",
+             "population": {"users": len(pop.users), "first_users": spec.first_users, "holdout": holdout,
+                            "first_holdout_share": spec.first_holdout_share, "cross_fitted": int(pop.cross_fitted.sum()),
+                            "folds": CROSS_FOLDS, "test_users": int(pop.test.sum()),
+                            "outside_support": int(pop.outside.sum())},
+             "models": list(POLICY_MODELS), "selected": models.selected,
+             "fixed_coverage": fixed_coverage(pop, spec),
+             "effect_spread": effect_spread(pop, spec),
+             "calibration_check": calibration_check(evaluation, spec),
+             "score": score_curves(pop, test, train, models, spec, weights)}
+    return stage, pop, weights

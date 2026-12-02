@@ -631,4 +631,7 @@
 .review-pass { background: #ecf7f0; border-color: #8cc9a5; }
 .review-wait { background: #fff7e0; border-color: #e0b54a; }
 .review-fail { background: #fdeeee; border-color: #e39a9a; }
+.review-flag { background: #fff1e6; border-color: #e8894a; }
+.review-box ul { margin: 6px 0 0; padding-left: 20px; font-size: 14px; line-height: 21px; }
+.review-box li { margin: 2px 0; }
 .uplift-header nav { display: flex; gap: 18px; }

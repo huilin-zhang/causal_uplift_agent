@@ -195,6 +195,18 @@ def test_round_has_independent_populations_and_pending_early_read(release):
     assert record["online"]["effects"]["long_outcome"] is not None
     assert record["stages"]["Online test"]["shadow_scoring_parity"]
     assert manifest["simulation"]
+    # Decision-time logging fields of the two policy arms (plan section 4).
+    policy = online[online.group.isin([0, 1])]
+    assert {"model_version", "uplift_score_by_coupon", "uplift_rank", "allocation_reason"} <= set(online.columns)
+    assert policy["model_version"].str.startswith(f"{release.name}/").all()
+    assert policy["uplift_score_by_coupon"].map(len).eq(3).all()
+    assert (policy["allocation_reason"] == "allocated").eq(policy["action"] > 0).all()
+    assert online.loc[~online.group.isin([0, 1]), "allocation_reason"].isna().all()
+    over_time = record["online"]["over_time"]
+    assert [row["name"] for row in over_time["at_maturity"]][0] == "order_and_reorder_rate_30d"
+    assert len(over_time["weekly"]) == 14 and over_time["weekly"][-1]["days"] == 6
+    assert {"windows", "total", "deadweight", "basket"} <= set(record["online"]["cannibalization"])
+    assert list(record["stages"])[-2:] == ["Monitor", "Record"]
     for plan in record["online"]["resource_caps"].values():
         assert plan["reserved_cost"] <= plan["budget"]
         assert plan["coverage"] <= 0.20
@@ -475,10 +487,7 @@ def test_round_records_every_stage_report(release, spec):
     assert abs(models["constant"]["qini"]) < 1e-12  # tied scores rank nobody first
     _check_evaluation(record["evaluation"], spec)
     assert len(record["promotion_gates"]) == 7
-    comparison = record["stages"]["Budget optimize"]["comparison"]["methods"]
-    assert comparison["milp"]["objective"] >= comparison["greedy"]["objective"] - 1e-6
-    for method in comparison.values():
-        assert method["reserved"] <= record["stages"]["Budget optimize"]["comparison"]["budget"] + 1e-6
+    _check_policy(record, spec)
     weekly = record["monitoring"]["weekly"]
     assert len(weekly["weeks"]) == spec.monitoring_weeks
     assert {"data", "treatment", "effect", "policy"} <= set(weekly["weeks"][0])
@@ -490,6 +499,47 @@ def test_round_records_every_stage_report(release, spec):
                                   "Budget optimize", "Online test", "Record", "Monitor"}
     assert record["stages"]["Record"]["refreshed_snapshot"]["status"] == "pass"
     assert {"manifest", "parent", "rollback"} <= set(record["stages"]["Record"])
+
+
+def _check_policy(record: dict, spec) -> None:
+    """Stages 6 and 7: N users, cross-fitted train users, k* per model and arm, and the budget solutions."""
+    policy, budget = record["stages"]["Policy"], record["stages"]["Budget optimize"]
+    people = policy["population"]
+    splits = record["stages"]["Estimate"]["splits"]
+    assert people["users"] == sum(splits.values()) == spec.first_users - people["holdout"]
+    assert people["cross_fitted"] == splits["train"] and people["test_users"] == splits["test"]
+    arms = [str(a) for a in range(1, len(spec.actions))]
+    for model in policy["models"]:
+        for arm in arms:
+            item = policy["fixed_coverage"][model][arm]
+            assert item["profit"] >= 0 and len(item["curve"]) == 100
+            assert item["profit"] == pytest.approx(item["benefit"] - item["cost"])
+            assert item["users"] == round(item["best_coverage"] * people["users"])
+            spread = policy["effect_spread"][model][arm]
+            assert spread["q1"] <= spread["median"] <= spread["q3"]
+    assert len(policy["calibration_check"]["rows"]) == len(policy["models"]) * len(arms)
+    assert policy["calibration_check"]["status"] == "Waiting"  # the rule is a proposal
+    for curve in policy["score"]["models"].values():
+        first, last = curve["points"][0], curve["points"][-1]
+        assert first["coverage"] == 0 and first["users_with_coupon"] == 0
+        assert abs(first["outcome"]["estimate"]) < 1e-12 and first["net_iroi"] is None
+        assert last["users_with_coupon"] == sum(n for a, n in curve["actions"].items() if a != spec.actions[0].name)
+    assert budget["budget"] == pytest.approx(spec.budget_per_user * people["users"])
+    for item in budget["models"].values():
+        for scenario in ("full", "top_k"):
+            plan = item[scenario]
+            assert plan["reserved"] <= budget["budget"] + 1e-6 and plan["users_with_coupon"] <= plan["cap"]
+            assert sum(plan["actions"].values()) == people["users"]
+        assert item["full"]["cap"] == people["users"]
+    assert set(budget["chosen"]) == {"full", "top_k"} and budget["recommended"] in budget["chosen"]
+    # A plan that gives no one a coupon (K = 0) is never the chosen model, unless every plan gives none.
+    for scenario, model in budget["chosen"].items():
+        assert budget["models"][model][scenario]["users_with_coupon"] > 0 or not any(
+            item[scenario]["users_with_coupon"] for item in budget["models"].values())
+    assert budget["shown_model"] == budget["chosen"]["top_k"]
+    if budget["exact_top_k"].get("status") == "ok":
+        assert budget["exact_top_k"]["net_value"] >= budget["exact_top_k"]["greedy_net_value"] - 1e-6
+    assert len(budget["example"]["rows"]) == 6
 
 
 def test_new_learners_recover_the_simulated_effect_direction(release, spec):
@@ -602,7 +652,7 @@ def test_release_splits_data_and_results_and_hashes_both(release, spec):
     assert list(truth.columns) == ["user_id", *(f"true_{action.name}" for action in spec.actions),
                                    *(f"true_later_orders_{action.name}" for action in spec.actions)]
     assert len(truth) == len(pd.read_parquet(data / "test.parquet", columns=["user_id"]))
-    assert {"model.joblib", "round.json", "report.md", "plan.yaml", "01_etl.md", "10_monitor.md"} \
+    assert {"model.joblib", "round.json", "report.md", "plan.yaml", "01_etl.md", "09_monitor.md", "10_record.md"} \
         <= set(manifest["artifacts"])
     assert not set(manifest["artifacts"]) & set(manifest["data"])
     assert not list(data.glob("*.joblib"))
@@ -634,6 +684,8 @@ def test_treatment_report_formats_strata(release):
     assert "**New user:**" in text
 
 
+POLICY_MODELS = ("s_learner", "t_learner", "x_learner", "uplift_tree", "causal_forest")
+
 # Every section of each web app stage page, in order, and its figures (option groups expanded).
 # The web app draws these files, so this is also the page's content.
 STAGE_PAGES = {
@@ -656,18 +708,25 @@ STAGE_PAGES = {
                         "Bootstrap confidence intervals", "Seed stability"],
                        {"calibration_arm1", "calibration_arm2", "calibration_arm3", "gain_arm1", "gain_arm2",
                         "gain_arm3", "seed_qini"}),
-    "06_policy.md": (["Decision rules on the same held-out users", "Policy value", "Treatment response curve"],
-                     {"response_curve", "rules", "value_outcome", "value_profit"}),
-    "07_budget_optimize.md": (["Action mix", "Greedy against exact allocation (multiple-choice knapsack)",
-                               "Value matrix sample", "Budget sweep (greedy, model-expected values)"], {"budget_sweep"}),
-    "08_online_test.md": (["1 · Setup", "2 · What is estimated, and how", "3 · Sample size and power",
-                           "4 · Decision rules", "5 · Readout · final", "Checks on the primary estimate",
-                           "Each policy against the long-term holdout (no coupon)", "Execution checks",
-                           "Rollout stages", "Promotion gate"], set()),
-    "09_record.md": (["Stored files", "Refreshed user snapshot", "Prior coupon deliveries",
-                      "Summary statistics of the new snapshot"], {"prior_deliveries"}),
-    "10_monitor.md": (["Tab: Data", "Tab: Treatment", "Tab: Effect", "Tab: Policy", "Tab: Alert log"],
+    "06_policy.md": (["Tab: 1 Fixed coverage", "Best coverage by model and coupon arm",
+                      "Benefit, cost and profit at the best coverage", "Marginal benefit and marginal cost",
+                      "Ranking quality", "Tab: 2 Threshold", "Predicted effect by model and coupon arm",
+                      "Calibration check", "Tab: 3 Score", "How the policy at top k works",
+                      "How the observed values are computed (doubly robust)", "Policy value curve",
+                      "Guardrails against top k"],
+                     {*(f"margin_arm{a}_{m}" for a in (1, 2, 3) for m in POLICY_MODELS),
+                      *(f"value_{m}" for m in POLICY_MODELS), *(f"guardrails_{m}" for m in POLICY_MODELS)}),
+    "07_budget_optimize.md": (["Tab: 1 Results", "Net incremental value matrix", "Greedy budget optimizer",
+                               "Model comparison", "Tab: 2 Optimization problem"], set()),
+    "08_online_test.md": (["Tab: 1 Test and outcomes", "1 · Treatment", "2 · Candidate policy under test",
+                           "3 · Outcome windows", "4 · Outcome over time", "Tab: 2 Cannibalization and interference",
+                           "1 · Cannibalization check", "2 · Interference check"],
+                          {"outcome_timeline", "weekly_guardrails"}),
+    "09_monitor.md": (["Tab: Data", "Tab: Treatment", "Tab: Effect", "Tab: Policy", "Tab: Alert log",
+                       "Tab: Promotion gate"],
                       {"data_trend", "effect_trend", "policy_trend", "treatment_trend"}),
+    "10_record.md": (["Stored files", "Refreshed user snapshot", "Prior coupon deliveries",
+                      "Summary statistics of the new snapshot"], {"prior_deliveries"}),
 }
 
 
@@ -682,6 +741,9 @@ def test_stage_reports_hold_every_section_and_figure_of_the_web_page(release):
     evaluate = (release / "05_evaluate.md").read_text(encoding="utf-8")
     assert "k-means" not in evaluate and "[!WAIT] Seed stability check" in evaluate
     assert "Policy value" not in evaluate and "Promotion gate" not in evaluate
+    budget = (release / "07_budget_optimize.md").read_text(encoding="utf-8")
+    assert budget.index("> [!BOX] Executive summary") < budget.index("## Tab: 1 Results")
+    assert "Calibration check" in (release / "06_policy.md").read_text(encoding="utf-8")
 
 
 def test_stage_report_files_are_all_in_the_manifest(release):
@@ -703,12 +765,12 @@ def test_stage_report_files_are_all_in_the_manifest(release):
             if block.kind == "download":
                 assert block.items[0].rsplit("/", 1)[-1] in {**manifest["artifacts"], **manifest["data"]}
     # The Record report lists every other file with its hash: all files except itself and the manifest.
-    table = next(b for b in parse((release / "09_record.md").read_text(encoding="utf-8")).all_blocks()
+    table = next(b for b in parse((release / "10_record.md").read_text(encoding="utf-8")).all_blocks()
                  if b.kind == "table" and b.rows[0][:2] == ["File", "Kind"])
     listed = {row[0]: row[3] for row in table.rows[1:]}
-    full = (release / "09_record.stored_files.csv").read_text(encoding="utf-8").splitlines()[1:]
+    full = (release / "10_record.stored_files.csv").read_text(encoding="utf-8").splitlines()[1:]
     listed.update({line.split(",")[0]: line.split(",")[3] for line in full})
-    expected = {**{n: s for n, s in manifest["artifacts"].items() if not n.startswith("09_record.")},
+    expected = {**{n: s for n, s in manifest["artifacts"].items() if not n.startswith("10_record.")},
                 **manifest["data"]}
     assert set(listed) == set(expected)
     assert all(listed[n] == expected[n][:16] + "…" for n in listed)
@@ -771,7 +833,7 @@ def test_rag_indexes_each_stage_tab(release):
 
     docs = experiment_documents(release.parent.parent.parent, ("AGENTS.md",), 5)
     names = {path.name for _, path, _ in docs if path.parent == release}
-    assert {"report.md", "01_etl.md", "05_evaluate.md", "10_monitor.md"} <= names
+    assert {"report.md", "01_etl.md", "05_evaluate.md", "09_monitor.md"} <= names
     assert not {n for n in names if not n.endswith(".md")}
     sections = dict(split_sections(release / "05_evaluate.md"))
     assert "Tab: 3 Treatment ranking" in sections and "Qini" in sections["Tab: 3 Treatment ranking"]
