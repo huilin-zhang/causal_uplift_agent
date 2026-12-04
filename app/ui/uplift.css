@@ -19,7 +19,6 @@
 [data-testid="stHeader"], [data-testid="stDeployButton"] { display: none; }
 [data-testid="stMainBlockContainer"] {
   box-sizing: border-box;
-  max-inline-size: 1408px;
   padding: 0 24px 48px;
 }
 [data-testid="stMainBlockContainer"] > [data-testid="stVerticalBlock"] { gap: 20px; }
@@ -153,112 +152,93 @@
 }
 
 .uplift-library { display: flex; flex-direction: column; gap: 20px; padding-top: 12px; line-height: normal; }
-.uplift-filters, .uplift-filters nav {
+/* Cards keep one width and sit centered on the page, whatever their number. */
+.exp-cards {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-  font-size: 14px;
+  justify-content: center;
+  gap: 20px;
+  align-items: stretch;
 }
-.uplift-filters strong { margin-right: 4px; font-weight: 600; }
-.uplift-filters nav { gap: 8px; }
-[data-testid="stMainBlockContainer"] .chip {
-  display: inline-flex;
-  min-height: 44px;
-  align-items: center;
-  padding: 0 14px;
-  border-radius: 999px;
-  border: 1px solid #c9ced6;
+.exp-card {
+  flex: 0 1 440px;
+  min-width: 0;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 24px;
   background: #fff;
-  color: #14171c;
-  font: 600 14px var(--uplift-font);
-  text-decoration: none;
-}
-[data-testid="stMainBlockContainer"] .chip-on {
-  background: #14171c;
-  color: #fff;
-  border-color: #14171c;
-}
-.uplift-group-toggle { margin-inline-start: auto; }
-.uplift-group-toggle button {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 44px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: #14171c;
-  font-size: 14px;
-  font-weight: 600;
-  cursor: pointer;
-}
-.uplift-group-toggle button span {
-  display: inline-grid;
-  place-items: center;
-  width: 20px;
-  height: 20px;
-  border: 1px solid #6b7380;
-  border-radius: 2px;
-  background: #fff;
-  color: #fff;
-  font-size: 15px;
-}
-.uplift-group-toggle button[aria-pressed="true"] span { background: #2350d8; border-color: #2350d8; }
-.uplift-group-toggle button[aria-pressed="true"] span::after { content: "✓"; }
-.uplift-table-wrap {
-  background: #fff;
-  border: 1px solid #dde1e7;
+  border: 1px solid var(--uplift-border);
   border-radius: 12px;
-  overflow-x: auto;
 }
-.uplift-table { display: block; min-width: 1040px; width: 100%; border-spacing: 0; }
-.uplift-table :is(thead, tbody) { display: block; }
-.uplift-table :is(th, td) { padding: 0; text-align: start; }
-.uplift-table .grid {
+.card-icon {
   display: grid;
-  grid-template-columns: 100px minmax(150px, 1fr) 340px 190px minmax(200px, 1.5fr);
-  column-gap: 12px;
-  align-items: center;
-  padding: 14px 12px;
-  border-bottom: 1px solid #e6e9ee;
+  place-items: center;
+  align-self: center;
+  width: 76px;
+  height: 76px;
+  border-radius: 16px;
+}
+.card-icon.tone-blue { background: #eef2fd; color: #2350d8; }
+.card-icon.tone-gray { background: #f1f3f6; color: #4a5260; }
+[data-testid="stMainBlockContainer"] .exp-card h2 {
+  margin: 4px 0 0;
+  padding: 0;
+  font: 700 22px/28px var(--uplift-heading);
+  color: var(--uplift-ink);
+  text-align: center;
+}
+/* The title links to the newest run's pipeline page; it looks like a heading until hovered. */
+[data-testid="stMainBlockContainer"] .exp-card h2 a { color: inherit; text-decoration: none; }
+[data-testid="stMainBlockContainer"] .exp-card h2 a:hover {
+  color: var(--uplift-blue);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.exp-card p { margin: 0; }
+.card-summary { color: #4a5260; font-size: 15px; line-height: 22px; }
+.card-results {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex: 1;
+  margin-top: 4px;
+  padding-top: 16px;
+  border-top: 1px solid #e6e9ee;
+}
+[data-testid="stMainBlockContainer"] .card-outcomes {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding-left: 20px;
+  font-size: 15px;
+  line-height: 22px;
+}
+.card-outcomes .ci { display: block; color: var(--uplift-muted); font-size: 13px; line-height: 20px; }
+.card-pending {
+  padding: 12px 14px;
+  border: 1px dashed #c9ced6;
+  border-radius: 8px;
+  color: #4a5260;
   font-size: 14px;
   line-height: 20px;
 }
-.uplift-table .grid-head {
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: #5a6270;
-  background: #f9fafb;
-  line-height: normal;
-}
-.uplift-table .ghead { display: block; background: #f1f3f6; border-bottom: 1px solid #dde1e7; }
-.uplift-table .ghead th { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 14px 16px; }
-.uplift-table th[scope="row"] a { font-size: 15px; font-weight: 700; overflow-wrap: anywhere; }
-.uplift-table time { display: block; color: #5a6270; font-size: 13px; font-weight: 400; }
-[data-testid="stMainBlockContainer"] .uplift-stages {
-  display: grid;
-  grid-template-rows: repeat(5, auto);
-  grid-auto-flow: column;
-  grid-auto-columns: max-content;
-  gap: 4px 20px;
-  padding: 0;
-  margin: 0;
-  list-style: none;
-}
-.uplift-stages li, .uplift-legend > span { display: inline-flex; align-items: center; gap: 8px; }
-.uplift-stages li { font-size: 13px; line-height: 20px; }
-.uplift-library .uplift-mark { width: 20px; height: 20px; border-radius: 4px; font-size: 12px; }
-.uplift-legend {
+.card-footer {
   display: flex;
-  flex-wrap: wrap;
-  gap: 10px 20px;
-  color: #4a5260;
-  font-size: 13px;
+  justify-content: center;
+  padding-top: 12px;
+  border-top: 1px solid #e6e9ee;
 }
-.uplift-legend > span { gap: 6px; }
+.card-footer nav { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 24px; }
+[data-testid="stMainBlockContainer"] .card-footer a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-size: 14px;
+  font-weight: 600;
+}
 
 .uplift-breadcrumb, .run-hero, .heading-line {
   display: flex;
@@ -635,3 +615,115 @@
 .review-box ul { margin: 6px 0 0; padding-left: 20px; font-size: 14px; line-height: 21px; }
 .review-box li { margin: 2px 0; }
 .uplift-header nav { display: flex; gap: 18px; }
+
+/* Airflow task graph: the three DAG tasks in a row, then the steps of a round in four phase groups
+   (colors follow the README workflow diagram). */
+.dag-graph {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 20px;
+  background: #fff;
+  border: 1px solid var(--uplift-border);
+  border-radius: 12px;
+}
+[data-testid="stMainBlockContainer"] .dag-tasks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 40px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.dag-tasks li {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 180px;
+  padding: 10px 14px;
+  border: 1.5px solid #2350d8;
+  border-radius: 10px;
+  background: #eef2fd;
+  font-size: 13px;
+  line-height: 18px;
+}
+.dag-tasks b { font: 600 14px ui-monospace, Consolas, monospace; color: #14171c; }
+.dag-tasks span { color: #4a5260; }
+.dag-tasks li + li::before {
+  content: "→";
+  position: absolute;
+  left: -30px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: #4a5260;
+  font-size: 20px;
+}
+.dag-caption { margin: 4px 0 0; color: #5a6270; font-size: 13px; }
+.dag-phases {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 32px;
+  align-items: stretch;
+}
+.phase-box {
+  position: relative;
+  padding: 12px;
+  border: 1.5px solid;
+  border-radius: 12px;
+}
+.phase-box + .phase-box::before {
+  content: "→";
+  position: absolute;
+  left: -26px;
+  top: 10px;
+  color: #4a5260;
+  font-size: 20px;
+}
+[data-testid="stMainBlockContainer"] .phase-box h4 {
+  margin: 0 0 10px;
+  padding: 0;
+  font: 700 17px/24px var(--uplift-heading);
+  text-align: center;
+  color: inherit;
+}
+[data-testid="stMainBlockContainer"] .phase-box ol {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.phase-box li {
+  position: relative;
+  padding: 8px 10px;
+  background: #fff;
+  border: 1px solid #c9ced6;
+  border-radius: 8px;
+  color: #14171c;
+  font-size: 14px;
+  font-weight: 600;
+  text-align: center;
+}
+.phase-box li + li::before {
+  content: "↓";
+  position: absolute;
+  top: -19px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: #4a5260;
+  font-size: 13px;
+  line-height: 18px;
+}
+.phase-data { background: #eaf3fc; border-color: #bcd6f3; color: #1e4f9c; }
+.phase-model { background: #f1ecfb; border-color: #d6c8f2; color: #5b3ba8; }
+.phase-decide { background: #fdf3e3; border-color: #f2d7a8; color: #8a5a00; }
+.phase-deploy { background: #e9f6ee; border-color: #b9e0c7; color: #1e6b3a; }
+@media (max-width: 760px) {
+  .dag-phases { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+  .phase-box + .phase-box::before, .dag-tasks li + li::before { display: none; }
+}
+
+/* Explainer: run and plan page links right under the short answer */
+.explainer-links { margin: -4px 0 12px; font: 600 14px var(--uplift-font); }

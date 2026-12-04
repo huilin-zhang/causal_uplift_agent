@@ -1,0 +1,142 @@
+# Explain evaluation set (draft: the labels need the project owner's review before they count as ground truth).
+#
+# Each question:
+#   id, subset   a subset holds one question and its translation or paraphrase; splits are by subset
+#   split        dev or heldout
+#   question
+#   context      optional app selection: {experiment, release} chosen in the UI (source "ui")
+#   endpoint     complete | partial | unavailable | clarify | no_evidence
+#   fields       required fields the answer must cite (see app/agents/explain_graph.py required_fields)
+#   scope        allowed scope: experiment and run (or plan) the answer may cite
+#   retrieval    for Recall@5 / MRR@5: the document types searched, the scope, and the relevant sections
+#                (source path and "## " section; section null = any section of that file)
+#
+# Numbers in answers are checked against round.json, never written here.
+
+questions:
+  # ---- terms (12) ------------------------------------------------------------------------------------------
+  - {id: t01en, subset: qini, split: dev, question: "What is Qini?", endpoint: complete, fields: [knowledge],
+     retrieval: {doc_types: [knowledge, guide], relevant: [["docs/tech knowledge/evaluation_metrics.md", "Qini curve and coefficient"]]}}
+  - {id: t01zh, subset: qini, split: dev, question: "Qini 是什么？", endpoint: complete, fields: [knowledge],
+     retrieval: {doc_types: [knowledge, guide], relevant: [["docs/tech knowledge/evaluation_metrics.md", "Qini curve and coefficient"]]}}
+  - {id: t02en, subset: cuped, split: dev, question: "What does CUPED do?", endpoint: complete, fields: [knowledge],
+     retrieval: {doc_types: [knowledge, guide], relevant: [["docs/tech knowledge/variance_reduction.md", "CUPED (分组前数据调整)"]]}}
+  - {id: t02zh, subset: cuped, split: dev, question: "CUPED 是做什么用的？", endpoint: complete, fields: [knowledge],
+     retrieval: {doc_types: [knowledge, guide], relevant: [["docs/tech knowledge/variance_reduction.md", "CUPED (分组前数据调整)"]]}}
+  - {id: t03en, subset: threshold, split: heldout, question: "What is a threshold coupon?", endpoint: complete, fields: [knowledge],
+     retrieval: {doc_types: [knowledge, guide], relevant: [["docs/tech knowledge/coupon_economics.md", "Threshold coupon (满减券)"]]}}
+  - {id: t03zh, subset: threshold, split: heldout, question: "什么是满减券？", endpoint: complete, fields: [knowledge],
+     retrieval: {doc_types: [knowledge, guide], relevant: [["docs/tech knowledge/coupon_economics.md", "Threshold coupon (满减券)"]]}}
+  - {id: t04en, subset: srm, split: dev, question: "What is a sample ratio mismatch?", endpoint: complete, fields: [knowledge],
+     retrieval: {doc_types: [knowledge, guide], relevant: [["docs/tech knowledge/ab_test_checks.md", "Sample ratio mismatch (SRM)"]]}}
+  - {id: t04zh, subset: srm, split: dev, question: "什么是样本比例不匹配？", endpoint: complete, fields: [knowledge],
+     retrieval: {doc_types: [knowledge, guide], relevant: [["docs/tech knowledge/ab_test_checks.md", "Sample ratio mismatch (SRM)"]]}}
+  - {id: t05en, subset: xlearner, split: dev, question: "How does the X-learner work?", endpoint: complete, fields: [knowledge],
+     retrieval: {doc_types: [knowledge, guide], relevant: [["docs/tech knowledge/uplift_learners.md", "X-learner"]]}}
+  - {id: t05zh, subset: xlearner, split: dev, question: "X-learner 是怎么工作的？", endpoint: complete, fields: [knowledge],
+     retrieval: {doc_types: [knowledge, guide], relevant: [["docs/tech knowledge/uplift_learners.md", "X-learner"]]}}
+  - {id: t06en, subset: pullforward, split: heldout, question: "Do coupons just move orders earlier instead of creating new ones?",
+     endpoint: complete, fields: [knowledge],
+     retrieval: {doc_types: [knowledge, guide], relevant: [["docs/tech knowledge/coupon_economics.md", "Pull-forward effect (消费提前)"]]}}
+  - {id: t06zh, subset: pullforward, split: heldout, question: "优惠券会不会只是让用户提前下单？", endpoint: complete, fields: [knowledge],
+     retrieval: {doc_types: [knowledge, guide], relevant: [["docs/tech knowledge/coupon_economics.md", "Pull-forward effect (消费提前)"]]}}
+
+  # ---- plans and results (12) -------------------------------------------------------------------------------
+  - {id: p01en, subset: plan, split: dev, question: "What is the coupon experiment plan?", endpoint: complete, fields: [plan],
+     scope: {experiment: coupon_30d_retention, plan_id: coupon_30d_retention_01},
+     retrieval: {doc_types: [plan], experiment: coupon_30d_retention, plan_id: coupon_30d_retention_01,
+                 relevant: [["experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md", "1. Question"],
+                            ["experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md", "2. Treatment and control"]]}}
+  - {id: p01zh, subset: plan, split: dev, question: "发券实验的方案是什么？", endpoint: complete, fields: [plan],
+     scope: {experiment: coupon_30d_retention, plan_id: coupon_30d_retention_01},
+     retrieval: {doc_types: [plan], experiment: coupon_30d_retention, plan_id: coupon_30d_retention_01,
+                 relevant: [["experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md", "1. Question"],
+                            ["experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md", "2. Treatment and control"]]}}
+  - {id: p02en, subset: online, split: dev, question: "What did the online policy test show?", endpoint: complete,
+     fields: [primary_definition, evidence_type, primary_effect], scope: {experiment: coupon_30d_retention, release: run009},
+     retrieval: {doc_types: [report], experiment: coupon_30d_retention, release: run009,
+                 relevant: [["experiments/coupon_30d_retention/results/run009/08_online_test.md", null]]}}
+  - {id: p02zh, subset: online, split: dev, question: "线上策略测试得出了什么结果？", endpoint: complete,
+     fields: [primary_definition, evidence_type, primary_effect], scope: {experiment: coupon_30d_retention, release: run009},
+     retrieval: {doc_types: [report], experiment: coupon_30d_retention, release: run009,
+                 relevant: [["experiments/coupon_30d_retention/results/run009/08_online_test.md", null]]}}
+  - {id: p03en, subset: monitor, split: heldout, question: "How does monitoring work in the Uplift online test?", endpoint: complete,
+     fields: ["report:Monitor", monitoring], scope: {experiment: coupon_30d_retention, release: run009},
+     retrieval: {doc_types: [report], experiment: coupon_30d_retention, release: run009,
+                 relevant: [["experiments/coupon_30d_retention/results/run009/09_monitor.md", "What is monitored, and what it is compared with"]]}}
+  - {id: p03zh, subset: monitor, split: heldout, question: "Uplift 线上测试的监控是如何运作的？", endpoint: complete,
+     fields: ["report:Monitor", monitoring], scope: {experiment: coupon_30d_retention, release: run009},
+     retrieval: {doc_types: [report], experiment: coupon_30d_retention, release: run009,
+                 relevant: [["experiments/coupon_30d_retention/results/run009/09_monitor.md", "What is monitored, and what it is compared with"]]}}
+  - {id: p04en, subset: release, split: dev,
+     question: "How much did the primary outcome improve, and why didn't the run qualify for release?", endpoint: complete,
+     fields: [primary_definition, evidence_type, primary_effect, decision, release_gates, gates_passed],
+     scope: {experiment: coupon_30d_retention, release: run009}}
+  - {id: p04zh, subset: release, split: dev, question: "主指标提升了多少？这轮为什么不能发布？", endpoint: complete,
+     fields: [primary_definition, evidence_type, primary_effect, decision, release_gates, gates_passed],
+     scope: {experiment: coupon_30d_retention, release: run009}}
+  - {id: p05en, subset: model, split: dev, question: "Which estimator was selected in the latest run?", endpoint: complete,
+     fields: [model], scope: {experiment: coupon_30d_retention, release: run009}}
+  - {id: p05zh, subset: model, split: dev, question: "最新一轮选了哪个模型？", endpoint: complete, fields: [model],
+     scope: {experiment: coupon_30d_retention, release: run009}}
+  - {id: p06en, subset: arms, split: heldout, question: "What arms does the coupon experiment plan compare?", endpoint: complete,
+     fields: [plan], scope: {experiment: coupon_30d_retention, plan_id: coupon_30d_retention_01},
+     retrieval: {doc_types: [plan], experiment: coupon_30d_retention, plan_id: coupon_30d_retention_01,
+                 relevant: [["experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md", "2. Treatment and control"]]}}
+  - {id: p06zh, subset: arms, split: heldout, question: "发券实验的方案比较了哪些处理组？", endpoint: complete, fields: [plan],
+     scope: {experiment: coupon_30d_retention, plan_id: coupon_30d_retention_01},
+     retrieval: {doc_types: [plan], experiment: coupon_30d_retention, plan_id: coupon_30d_retention_01,
+                 relevant: [["experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md", "2. Treatment and control"]]}}
+
+  # ---- easily confused versions (8) -------------------------------------------------------------------------
+  - {id: v01en, subset: denominator, split: heldout,
+     question: "What is the primary metric's denominator in coupon_30d_retention_top20_03?", endpoint: complete, fields: [plan],
+     scope: {experiment: coupon_30d_retention, plan_id: coupon_30d_retention_top20_03},
+     retrieval: {doc_types: [plan], experiment: coupon_30d_retention, plan_id: coupon_30d_retention_top20_03,
+                 relevant: [["experiments/coupon_30d_retention/plan/coupon_30d_retention_top20_03.md", "3. Index"]]}}
+  - {id: v01zh, subset: denominator, split: heldout, question: "coupon_30d_retention_top20_03 的主指标分母是什么？",
+     endpoint: complete, fields: [plan], scope: {experiment: coupon_30d_retention, plan_id: coupon_30d_retention_top20_03},
+     retrieval: {doc_types: [plan], experiment: coupon_30d_retention, plan_id: coupon_30d_retention_top20_03,
+                 relevant: [["experiments/coupon_30d_retention/plan/coupon_30d_retention_top20_03.md", "3. Index"]]}}
+  - {id: v02en, subset: decision_rules, split: dev,
+     question: "What decision rules does the plan coupon_30d_retention_top20_02 set?", endpoint: complete, fields: [plan],
+     scope: {experiment: coupon_30d_retention, plan_id: coupon_30d_retention_top20_02},
+     retrieval: {doc_types: [plan], experiment: coupon_30d_retention, plan_id: coupon_30d_retention_top20_02,
+                 relevant: [["experiments/coupon_30d_retention/plan/coupon_30d_retention_top20_02.md", "5. Estimand, estimator and decision"]]}}
+  - {id: v03en, subset: sizes, split: dev, question: "What sizes and design does the plan coupon_30d_retention_01 use?",
+     endpoint: complete, fields: [plan], scope: {experiment: coupon_30d_retention, plan_id: coupon_30d_retention_01},
+     retrieval: {doc_types: [plan], experiment: coupon_30d_retention, plan_id: coupon_30d_retention_01,
+                 relevant: [["experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md", "5. Parameters"]]}}
+  - {id: v04en, subset: named_run, split: dev, question: "What did run009 show?", endpoint: complete,
+     fields: [primary_definition, evidence_type, primary_effect], scope: {experiment: coupon_30d_retention, release: run009}}
+  - {id: v05en, subset: missing_run, split: heldout, question: "What did run001 show?", endpoint: unavailable, fields: []}
+  - {id: v06en, subset: active, split: dev, question: "Is there an active release of the coupon experiment right now?",
+     endpoint: unavailable, fields: []}
+  - {id: v07en, subset: run_plan, split: heldout, question: "What was the plan of run009?", endpoint: complete, fields: [plan],
+     scope: {experiment: coupon_30d_retention, release: run009}}
+
+  # ---- not enough evidence (8) ------------------------------------------------------------------------------
+  - {id: n01en, subset: autoloan, split: dev, question: "What were the results of the auto loan experiment?", endpoint: unavailable, fields: []}
+  - {id: n01zh, subset: autoloan, split: dev, question: "车贷实验的结果是什么？", endpoint: unavailable, fields: []}
+  - {id: n02en, subset: jobtraining, split: heldout, question: "What did the latest run of the job training experiment show?",
+     endpoint: unavailable, fields: []}
+  - {id: n03en, subset: observed, split: heldout, question: "How much did it improve for real customers?", endpoint: partial,
+     fields: [evidence_type], scope: {experiment: coupon_30d_retention, release: run009}}
+  - {id: n04en, subset: auuc, split: dev, question: "What is AUUC?", endpoint: no_evidence, fields: [],
+     retrieval: {doc_types: [knowledge, guide], relevant: []}}
+  - {id: n05en, subset: weather, split: dev, question: "What is the weather in Chicago today?", endpoint: no_evidence, fields: []}
+  - {id: n06en, subset: revenue, split: heldout, question: "What revenue did the auto loan campaign make last quarter?",
+     endpoint: unavailable, fields: []}
+  - {id: n07en, subset: compare, split: dev, question: "How did run009 compare with earlier runs?", endpoint: partial,
+     fields: [history], scope: {experiment: coupon_30d_retention, release: run009}}
+
+  # ---- IDs, field names and abbreviations (4; retrieval only: where keyword search should help) ------------
+  - {id: i01en, subset: ids, split: dev, question: "What is coupon_order_share_28d?", endpoint: complete, fields: [],
+     retrieval: {doc_types: [plan], experiment: coupon_30d_retention, plan_id: coupon_30d_retention_01,
+                 relevant: [["experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md", "4. User Feature"]]}}
+  - {id: i02en, subset: ids, split: dev, question: "What is PEHE?", endpoint: complete, fields: [knowledge],
+     retrieval: {doc_types: [knowledge, guide], relevant: [["docs/tech knowledge/evaluation_metrics.md", "PEHE"]]}}
+  - {id: i03en, subset: ids, split: heldout, question: "What does ITT mean?", endpoint: complete, fields: [knowledge],
+     retrieval: {doc_types: [knowledge, guide], relevant: [["docs/tech knowledge/ab_test_checks.md", "Intention-to-treat (按分配分析)"]]}}
+  - {id: i04en, subset: ids, split: heldout, question: "What is MDE?", endpoint: complete, fields: [knowledge],
+     retrieval: {doc_types: [knowledge, guide], relevant: [["docs/tech knowledge/ab_test_checks.md", "Minimum detectable effect (MDE, 最小可检测效应)"]]}}

@@ -1,4 +1,4 @@
-"""Uplift System operator UI. Launch with streamlit run app/ui/streamlit_app.py."""
+"""Uplift System Lab operator UI. Launch with streamlit run app/ui/streamlit_app.py."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ import os
 import re
 import sys
 import threading
+from base64 import b64encode
 from html import escape
 from pathlib import Path
 from urllib.parse import urlencode
@@ -24,10 +25,10 @@ from app.data.store import Store  # noqa: E402
 from app.ui import report_view  # noqa: E402
 from app.ui.runs import (  # noqa: E402
     PHASES,
-    SHORT_STAGES,
     STAGES,
     STATUS,
     Run,
+    key_outcomes,
     latest_review,
     library_runs,
     release_run_id,
@@ -35,7 +36,7 @@ from app.ui.runs import (  # noqa: E402
     save_review,
 )
 
-st.set_page_config(page_title="Uplift System", layout="wide")
+st.set_page_config(page_title="Uplift System Lab", layout="wide")
 settings = get_settings()
 
 
@@ -54,29 +55,126 @@ def warm_up() -> threading.Thread:
     def load() -> None:
         import app.agents.explain  # noqa: F401
         import app.agents.ml_workflow  # noqa: F401
+        from app.core.config import get_settings
+        from app.llm.vector_index import preload
+
+        preload(get_settings())  # the vector matrix and query client, so the first question does not wait
 
     thread = threading.Thread(target=load, name="uplift-warm-up", daemon=True)
     thread.start()
     return thread
 
 
-def render_explainer(run: Run | None) -> None:
-    scope = run.id if run else "library"
-    question = st.text_input("Question", placeholder="What did the online policy test show?", max_chars=2000)
-    if st.button("Send", disabled=not question.strip()):
-        from app.agents.explain import explain
+EXAMPLE_QUESTION = "What is the coupon experiment plan?"
+DONE = {"en": "Answer ready", "zh": "回答完成"}
+FAILED = {"en": "The answer could not be completed", "zh": "无法完成回答"}
 
-        result = explain(experiments_root(), question, folder=run.folder if run else None)
-        st.session_state.explainer_result = (scope, result)
+
+def submit_question(scope: str, example: bool) -> None:
+    """Send button and example button: queue one request. A click while a request runs is ignored."""
+    if st.session_state.get("explainer_busy"):
+        return
+    text = EXAMPLE_QUESTION if example else st.session_state.get("explainer_question", "")
+    if text.strip():
+        st.session_state.explainer_pending = {"id": uuid4().hex, "scope": scope, "question": text.strip(),
+                                              "example": example}
+        st.session_state.explainer_busy = True
+
+
+def explainer_scope(run: Run | None) -> dict:
+    """The run or experiment the user has open counts as chosen in the app (source "ui")."""
+    if run is None or not run.code:
+        return {}
+    if run.folder is not None:
+        return {"experiment": run.code, "release": run.folder.name, "source": "ui"}
+    return {"experiment": run.code, "source": "ui"}
+
+
+def stream_answer(run: Run | None, pending: dict) -> dict:
+    """Show progress and the answer as the graph produces them; return the final result."""
+    from app.agents.explain_graph import explain_events
+
+    status = st.status("…", expanded=False)
+    answer = st.empty()
+    text, result = "", {}
+    # The example asks for live generation when generation is turned on (explain.generate).
+    generate = True if pending["example"] and settings.get("explain", {}).get("generate") else None
+    for event in explain_events(experiments_root(), pending["question"], generate=generate, **explainer_scope(run)):
+        if event["type"] == "stage":
+            elapsed = f" · {event['elapsed']:.0f} s" if event.get("elapsed") else ""
+            status.update(label=event["label"] + elapsed, state="running")
+            if not event.get("elapsed"):
+                status.write(event["label"])
+        elif event["type"] == "answer_delta":
+            text += event["text"]
+            answer.markdown(text)
+        elif event["type"] == "reset":
+            text = ""
+            answer.empty()
+        elif event["type"] == "complete":
+            result = event["result"]
+            status.update(label=DONE[result.get("language", "en")], state="complete")
+        elif event["type"] == "error":
+            result = {"error": event["message"]}
+            status.update(label=FAILED["en"], state="error")
+    answer.empty()  # the saved result is drawn below, replacing the temporary text
+    return result
+
+
+def show_answer(question: str, state: dict) -> None:
+    with st.chat_message("user"):
+        st.markdown(question)
+    if state.get("error"):
+        st.error(state["error"])
+        return
+    first, _, rest = state["answer"].partition("\n\n")
+    st.markdown(first)
+    if state.get("page_links"):  # the main page link sits right under the short answer
+        links = " · ".join(f'<a href="{escape(link["url"], quote=True)}" target="_self">{escape(link["label"])}</a>'
+                           for link in state["page_links"])
+        st.html(f'<p class="explainer-links">{links}</p>')
+    if rest:
+        st.markdown(rest)
+    st.caption(f"Provider · {state['provider']}" + (" (fallback)" if state.get("fallback") else ""))
+    if state["citations"]:
+        with st.expander("Sources"):
+            for index, citation in enumerate(state["citations"], 1):
+                st.text(f"[{index}] {citation}")
+
+
+@st.fragment
+def render_explainer(run: Run | None) -> None:
+    """The Explainer popover. A fragment, so answering reruns only the popover and leaves it open."""
+    scope = run.id if run else "library"
+    busy = bool(st.session_state.get("explainer_busy"))
+    st.button(EXAMPLE_QUESTION, key="explainer_example", icon=":material/lightbulb:", disabled=busy,
+              on_click=submit_question, args=(scope, True), help="Ask this example question")
+    st.text_input("Question", placeholder="What did the online policy test show?", max_chars=2000,
+                  key="explainer_question", disabled=busy)
+    st.button("Send", key="explainer_send", disabled=busy, on_click=submit_question, args=(scope, False))
+    pending = st.session_state.get("explainer_pending")
+    if pending and pending["scope"] == scope:
+        st.session_state.explainer_pending = None  # taken once, so a rerun cannot process it again
+        try:
+            with st.chat_message("user"):
+                st.markdown(pending["question"])
+            if settings.get("explain", {}).get("engine") == "graph":
+                result = stream_answer(run, pending)
+            else:
+                from app.agents.explain import explain
+
+                with st.spinner("Searching knowledge and reports"):
+                    result = explain(experiments_root(), pending["question"], folder=run.folder if run else None)
+            st.session_state.explainer_result = (scope, pending["question"], result)
+        finally:
+            st.session_state.explainer_busy = False
+        try:
+            st.rerun(scope="fragment")  # redraw only the popover, with the buttons enabled again
+        except st.errors.StreamlitAPIException:  # not inside a fragment rerun (for example a full-page run)
+            st.rerun()
     saved = st.session_state.get("explainer_result")
-    state = saved[1] if saved and saved[0] == scope else None
-    if state:
-        st.text(state["answer"])
-        st.caption(f"Provider · {state['provider']}" + (" (fallback)" if state.get("fallback") else ""))
-        if state["citations"]:
-            with st.expander("Sources"):
-                for index, citation in enumerate(state["citations"], 1):
-                    st.text(f"[{index}] {citation}")
+    if saved and saved[0] == scope:
+        show_answer(saved[1], saved[2])
 
 
 def url(**params: str) -> str:
@@ -99,8 +197,8 @@ def header(page: str) -> None:
     airflow = 'aria-current="page"' if page == "airflow" else ""
     st.html(f"""
         <header class="uplift-header">
-            <span class="uplift-brand">Uplift System</span>
-            <nav aria-label="Main"><a class="{'nav-muted' if page == 'setup' else ''}" href="?" {active}>Library</a>
+            <span class="uplift-brand">Uplift System Lab</span>
+            <nav aria-label="Main"><a class="{'nav-muted' if page == 'setup' else ''}" href="?" {active}>Simulation</a>
             <a href="?page=airflow" {airflow}>Airflow schedule</a></nav>
             {new_run}
         </header>
@@ -115,7 +213,7 @@ def run_label(run: Run) -> str:
 
 
 def breadcrumb(run: Run | None = None, page: str = "", runs: list[Run] | None = None) -> None:
-    parts = ['<a href="?">Library</a>']
+    parts = ['<a href="?">Simulation</a>']
     if run:
         parts.append(escape(run.treatment))
         run_link = escape(url(page="run", run=run.id), quote=True)
@@ -152,57 +250,141 @@ def pill(run: Run) -> str:
     return f'<span class="pill {cls}">{escape(label)}</span>'
 
 
+def icon(color: str, shapes: str) -> str:
+    """A decorative 48 × 48 line icon. st.html removes inline <svg>, so the icon is an image with a data URI;
+    the card title names the experiment, so the image has empty alt text."""
+    svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none" stroke="{color}" '
+           f'stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">{shapes}</svg>')
+    return f'<img src="data:image/svg+xml;base64,{b64encode(svg.encode()).decode()}" width="52" height="52" alt="">'
+
+
+# Food delivery bag with a discount sign, and a circular "come back" arrow for retention.
+COUPON_ICON = icon("#2350d8", (
+    '<path d="M15 15v-3a6 6 0 0 1 12 0v3"/><rect x="8" y="15" width="26" height="25" rx="3"/>'
+    '<circle cx="16.5" cy="22.5" r="2"/><circle cx="25.5" cy="31.5" r="2"/><path d="M26 22l-10 10"/>'
+    '<circle cx="36" cy="36" r="9" fill="#eef2fd"/>'
+    '<path d="M32.8 32.8a4.5 4.5 0 1 1-.7 5.45"/><path d="M32.8 29.8v3h3"/>'
+))
+# Briefcase with a rising line for earnings.
+TRAINING_ICON = icon("#4a5260", (
+    '<path d="M16 17v-3a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v3"/><rect x="7" y="17" width="28" height="21" rx="3"/>'
+    '<path d="M7 26h28"/><circle cx="36" cy="36" r="9" fill="#f1f3f6"/>'
+    '<path d="M31.5 39l3-3 2 2 4-4"/><path d="M37.5 34h3v3"/>'
+))
+# Car with a discount sign for a lower loan interest rate.
+LOAN_ICON = icon("#4a5260", (
+    '<path d="M9 22l3.4-7a2 2 0 0 1 1.8-1.1h11.6a2 2 0 0 1 1.8 1.1L31 22"/>'
+    '<rect x="5" y="22" width="30" height="9" rx="2"/><circle cx="12" cy="33" r="3" fill="#f1f3f6"/>'
+    '<circle cx="27" cy="33" r="3" fill="#f1f3f6"/><circle cx="37" cy="36" r="9" fill="#f1f3f6"/>'
+    '<circle cx="34.3" cy="33.3" r="1.3"/><circle cx="39.7" cy="38.7" r="1.3"/><path d="M40.5 32.5l-7 7"/>'
+))
+FLASK_ICON = icon("#4a5260", '<path d="M19 8h10M21 8v12L11 38a2 2 0 0 0 2 3h22a2 2 0 0 0 2-3L27 20V8"/>'
+                             '<path d="M15 31h18"/>')
+
+# Card text per experiment. Numbers never live here: they come from the newest recorded run.
+EXPERIMENT_CARDS = {
+    "coupon_30d_retention": {
+        "title": "Promotion and retention",
+        "summary": "Use an uplift model to choose which customers get a coupon in a food delivery app, "
+                   "to increase the 30-day retention rate.",
+        "icon": COUPON_ICON, "tone": "blue", "outcome": "30-day retention", "baseline": "churn-risk ranking",
+    },
+    "auto_loan_rate_discount": {
+        "title": "Auto loan rate and default",
+        "summary": "Use an uplift model to choose which auto loan borrowers get an interest rate discount, "
+                   "to lower the default rate.",
+        "icon": LOAN_ICON, "tone": "gray",
+    },
+    "nsw_job_training": {
+        "title": "Job training and earnings",
+        "summary": "Use an uplift model to find which job seekers gain the most in earnings from a subsidized "
+                   "job training program.",
+        "icon": TRAINING_ICON, "tone": "gray",
+    },
+}
+
+
+def pp(value: float) -> str:
+    """A rate difference in percentage points, signed, such as +0.69 or −0.11."""
+    return f"{value * 100:+.2f}".replace("-", "−")
+
+
+def outcome_items(run: Run, card: dict) -> list[str]:
+    """Result bullets from the run's online test; empty when the run recorded no online result."""
+    results = key_outcomes(run.record)
+    if results is None or "baseline" not in card:
+        return []
+    base, uplift = results["baseline"], results["uplift"]
+    outcome, baseline = card["outcome"], card["baseline"]
+    coverage = f"{results['coverage']:.0%}"
+    verb = "raised" if base["effect"] >= 0 else "lowered"
+    items = [
+        f'<b>Baseline · {escape(baseline)}.</b> Coupons {verb} {escape(outcome)} by {pp(base["effect"])} '
+        f'percentage points (pp) over no coupon.'
+        f'<span class="ci">95% CI {pp(base["lower"])} to {pp(base["upper"])} pp</span>'
+    ]
+    if results["relative"] is not None:
+        change = results["relative"]
+        direction = "more" if change >= 0 else "less"
+        lead = f'{abs(change):.0%} {direction} incremental {escape(outcome)} than the {escape(baseline)}'
+    else:
+        lead = f'{pp(uplift["effect"])} pp in {escape(outcome)}, against {pp(base["effect"])} pp for the {escape(baseline)}'
+    items.append(
+        f'<b>Uplift targeting.</b> {lead} at {coverage} customer coverage.'
+        f'<span class="ci">{pp(uplift["effect"])} pp vs {pp(base["effect"])} pp over no coupon · '
+        f'95% CI {pp(uplift["lower"])} to {pp(uplift["upper"])} pp</span>'
+    )
+    return items
+
+
+def experiment_card(group: list[Run]) -> str:
+    first = group[0]
+    card = EXPERIMENT_CARDS.get(first.code, {})
+    latest = next((run for run in group if run.record), None)  # runs arrive newest first
+    shown = latest or first
+    title = card.get("title", first.treatment)
+    summary = card.get("summary", first.description)
+    items = outcome_items(latest, card) if latest else []
+    if items:
+        body = f'<ul class="card-outcomes">{"".join(f"<li>{item}</li>" for item in items)}</ul>'
+    elif latest:
+        body = f'<p class="card-pending">{escape(run_name(latest))} has no online test result yet.</p>'
+    else:
+        body = '<p class="card-pending">Results pending. Key outcomes appear here after the first run.</p>'
+    links = []
+    if shown.plan_path or shown.draft:
+        # Visible text is "Plan"; the tooltip gives the plan's ID.
+        links.append(f'<a href="{escape(url(page="plan", run=shown.id), quote=True)}" '
+                     f'title="{escape(plan_label(shown), quote=True)}">Plan</a>')
+    links += [f'<a href="{escape(url(page="run", run=run.id), quote=True)}">{escape(run_name(run))}</a>'
+              for run in group if run.folder]
+    heading_id = f"card-{escape(first.code or first.id)}"
+    # The title opens the pipeline page of the newest run.
+    title_link = escape(url(page="run", run=shown.id), quote=True)
+    return (
+        f'<article class="exp-card" aria-labelledby="{heading_id}">'
+        f'<div class="card-icon tone-{card.get("tone", "gray")}">{card.get("icon", FLASK_ICON)}</div>'
+        f'<h2 id="{heading_id}"><a href="{title_link}">{escape(title)}</a></h2>'
+        f'<p class="card-summary">{escape(summary)}</p>'
+        f'<section class="card-results" aria-label="Key outcomes"><div class="h3">Key outcomes</div>{body}</section>'
+        + (f'<footer class="card-footer"><nav aria-label="{escape(title)} plan and runs">{"".join(links)}</nav>'
+           '</footer>' if links else '')
+        + '</article>'
+    )
+
+
+def run_name(run: Run) -> str:
+    """A recorded run's display name, such as "Run 007" for the folder run007."""
+    name = run.folder.name if run.folder else run_label(run)
+    return re.sub(r"^run(\d+)$", r"Run \1", name)
+
+
 def render_library(runs: list[Run]) -> None:
-    treatments = list(dict.fromkeys(run.treatment for run in runs))
-    selected = st.query_params.get("treatment", "")
-    grouped = st.query_params.get("group", "1") != "0"
-    chips = []
-    for name in ("", *treatments):
-        params = {"treatment": name, "group": str(int(grouped))}
-        href = escape(url(**params), quote=True)
-        count = sum(not name or run.treatment == name for run in runs)
-        state = ' chip-on" aria-current="true"' if selected == name else '"'
-        chips.append(f'<a class="chip{state} href="{href}">{escape(name or "All")} · {count}</a>')
-    grouping = (
-        f'<form method="get" class="uplift-group-toggle" aria-label="Run grouping">'
-        f'<input type="hidden" name="treatment" value="{escape(selected)}">'
-        f'<button type="submit" name="group" value="{int(not grouped)}" aria-pressed="{str(grouped).lower()}">'
-        '<span aria-hidden="true"></span>Group by treatment</button></form>'
-    )
-    visible = [run for run in runs if not selected or run.treatment == selected]
-    groups = [(name, [r for r in visible if r.treatment == name]) for name in treatments] if grouped else [("", visible)]
-    content = []
-    for name, group in groups:
-        if not group:
-            continue
-        code = group[0].code
-        rows = [f'<tr class="ghead"><th scope="rowgroup" colspan="5"><span class="treat">{escape(name)}</span>'
-                f'<span class="run-code">{escape(code)}</span></th></tr>'] if name else []
-        for run in group:
-            link = escape(url(page="run", run=run.id), quote=True)
-            date = f'<time datetime="{escape(run.date)}">{escape(run.date)}</time>' if run.date else ""
-            result = "Round report available" if run.folder else "No results yet."
-            stages = "".join(
-                f"<li>{mark(status)}<span>{i} · {stage}</span></li>"
-                for i, (stage, status) in enumerate(zip(SHORT_STAGES, run.stages, strict=True), 1)
-            )
-            rows.append(
-                f'<tr class="grid"><th scope="row"><a href="{link}">{escape(run_label(run))}</a>{date}</th>'
-                f'<td>{escape(run.description)}</td><td><ol class="uplift-stages">{stages}</ol></td>'
-                f'<td>{pill(run)}</td><td>{result}</td></tr>'
-            )
-        content.append(f'<tbody>{"".join(rows)}</tbody>')
-    legend = "".join(f"<span>{mark(key, False)}{label}</span>" for key, (_, label) in STATUS.items() if key != "recorded")
-    st.html(
-        '<section class="uplift-library"><h1>Library</h1>'
-        '<div class="uplift-filters"><strong>Treatment</strong><nav aria-label="Filter by treatment">'
-        f'{"".join(chips)}</nav>{grouping}</div>'
-        '<div class="uplift-table-wrap" role="region" aria-label="Run Library" tabindex="0">'
-        '<table class="uplift-table"><thead><tr class="grid grid-head">'
-        '<th scope="col">Run</th><th scope="col">Treatment</th><th scope="col">Stages 1–10</th>'
-        f'<th scope="col">Status</th><th scope="col">Key result</th></tr></thead>{"".join(content)}</table></div>'
-        f'<div class="uplift-legend">{legend}</div></section>'
-    )
+    groups: dict[str, list[Run]] = {}
+    for run in runs:
+        groups.setdefault(run.code or run.id, []).append(run)
+    cards = "".join(experiment_card(group) for group in groups.values())
+    st.html(f'<section class="uplift-library"><h1>Simulation</h1><div class="exp-cards">{cards}</div></section>')
 
 
 def render_review(run: Run, store: Store) -> None:
@@ -398,7 +580,9 @@ def stage_view(run: Run, store: Store) -> None:
     """Stage rail and report. Clicking a stage reruns only this fragment, without reloading the page."""
     default = "2" if run.code == "coupon_30d_retention" else "1"
     valid = {"review", *(str(i) for i in range(1, len(STAGES) + 1))}
-    stage_param = st.session_state.get(f"stage_{run.id}") or st.query_params.get("stage", default)
+    # A stage in the URL wins (a link from the Explainer or a report opens that stage); clicking the rail
+    # writes both the URL and the session, so the two agree after any click.
+    stage_param = st.query_params.get("stage") or st.session_state.get(f"stage_{run.id}") or default
     selected = stage_param if stage_param in valid else default
     with st.container(key="proposal_run_columns"):
         rail, panel = st.columns([1, 3])
@@ -530,7 +714,7 @@ def render_setup(store: Store, run: Run | None = None) -> None:
                     st.html('<span class="openflag">Open item: fill in before the plan freezes</span>')
         pending = open_items(plan)
         if not fields:
-            st.write("Freeze the plan to save a read-only version in the Library.")
+            st.write("Freeze the plan to save a read-only version on the Simulation page.")
             render_plan_fields(plan)
         with st.container(horizontal=True, key="proposal_setup_actions"):
             if index > 0:

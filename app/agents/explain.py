@@ -110,9 +110,31 @@ def _earlier(root: Path, record: dict | None) -> list[Source]:
 
 
 def explain(root: Path, question: str, *, folder: Path | None = None,
-            client: httpx.Client | None = None) -> dict:
+            client: httpx.Client | None = None, experiment: str | None = None, release: str | None = None,
+            source: str | None = None, engine: str | None = None) -> dict:
+    """Answer one question. Returns provider, fallback, answer and citations (fallback is left out when no
+    evidence was found). A run that fails verification raises ValueError.
+
+    `explain.engine` in configs/base.yaml (or UPLIFT_EXPLAIN_ENGINE) picks the engine:
+      graph   the LangGraph decision loop (app/agents/explain_graph.py) with the shared scope rules
+      legacy  the original single pass below
+    `folder` keeps its meaning (one run's results folder, chosen by the caller). `experiment`, `release` and
+    `source` ("request" or "ui") pass a raw scope to the graph, which resolves it like every other entry point.
+    """
     if not question.strip() or len(question) > 2000:
         raise ValueError("Ask a question of 1–2000 characters.")
+    settings = get_settings()
+    if (engine or settings.get("explain", {}).get("engine", "legacy")) == "graph":
+        from app.agents.explain_graph import run
+
+        if folder is not None:
+            experiment, release, source = folder.parent.parent.name, folder.name, source or "request"
+        return run(root, question, experiment=experiment, release=release, source=source, client=client,
+                   settings=settings)
+    return _legacy(root, question, folder=folder, client=client)
+
+
+def _legacy(root: Path, question: str, *, folder: Path | None, client: httpx.Client | None) -> dict:
     record = None
     if folder:
         verify(folder, ("round.json",))

@@ -106,7 +106,7 @@ def test_allocation_log_matches_allocate_and_names_every_reason():
         choice, reason, priority = allocation_log(values, limits, budget, cap)
         assert np.array_equal(choice, allocate(values, limits, budget, cap))
         assert ((reason == "allocated") == (choice > 0)).all()
-        positive = ((values[:, 1:] > 0)).any(axis=1)
+        positive = (values[:, 1:] > 0).any(axis=1)
         assert (np.isnan(priority) == ~positive).all()
         assert (reason[~positive] == "no positive net value").all()
     assert "coverage cap reached" in set(allocation_log(values, limits, 150.0, 60)[1])

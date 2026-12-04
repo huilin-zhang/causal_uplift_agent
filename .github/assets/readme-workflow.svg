@@ -67,10 +67,10 @@
       <text class="step" x="82" y="76">Online Test</text>
       <path class="flow" d="M82 89V104"/>
       <rect class="step-card" x="8" y="105" width="148" height="40" rx="8"/>
-      <text class="step" x="82" y="132">Record</text>
+      <text class="step" x="82" y="132">Monitor</text>
       <path class="flow" d="M82 145V160"/>
       <rect class="step-card" x="8" y="161" width="148" height="40" rx="8"/>
-      <text class="step" x="82" y="188">Monitor</text>
+      <text class="step" x="82" y="188">Record</text>
     </g>
   </g>
 

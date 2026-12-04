@@ -1,0 +1,1276 @@
+{
+  "summary": {
+    "tfidf_all": {
+      "recall5": 0.643,
+      "mrr5": 0.453,
+      "n": 28
+    },
+    "tfidf_en": {
+      "recall5": 0.824,
+      "mrr5": 0.57,
+      "n": 17
+    },
+    "tfidf_zh": {
+      "recall5": 0.364,
+      "mrr5": 0.273,
+      "n": 11
+    },
+    "vector_all": {
+      "recall5": 0.964,
+      "mrr5": 0.911,
+      "n": 28
+    },
+    "vector_en": {
+      "recall5": 0.941,
+      "mrr5": 0.882,
+      "n": 17
+    },
+    "vector_zh": {
+      "recall5": 1.0,
+      "mrr5": 0.955,
+      "n": 11
+    },
+    "hybrid_all": {
+      "recall5": 1.0,
+      "mrr5": 0.848,
+      "n": 28
+    },
+    "hybrid_en": {
+      "recall5": 1.0,
+      "mrr5": 0.838,
+      "n": 17
+    },
+    "hybrid_zh": {
+      "recall5": 1.0,
+      "mrr5": 0.864,
+      "n": 11
+    },
+    "hybrid_k1.0_all": {
+      "recall5": 1.0,
+      "mrr5": 0.772,
+      "n": 28
+    },
+    "hybrid_k1.0_en": {
+      "recall5": 1.0,
+      "mrr5": 0.772,
+      "n": 17
+    },
+    "hybrid_k1.0_zh": {
+      "recall5": 1.0,
+      "mrr5": 0.773,
+      "n": 11
+    },
+    "hybrid_k0.25_all": {
+      "recall5": 1.0,
+      "mrr5": 0.854,
+      "n": 28
+    },
+    "hybrid_k0.25_en": {
+      "recall5": 1.0,
+      "mrr5": 0.848,
+      "n": 17
+    },
+    "hybrid_k0.25_zh": {
+      "recall5": 1.0,
+      "mrr5": 0.864,
+      "n": 11
+    }
+  },
+  "rows": [
+    {
+      "id": "t01en",
+      "subset": "qini",
+      "split": "dev",
+      "language": "en",
+      "relevant": 1,
+      "tfidf_recall5": 1.0,
+      "tfidf_mrr5": 1.0,
+      "tfidf_top": [
+        "docs/tech knowledge/evaluation_metrics.md > Qini curve and coefficient",
+        "docs/tech knowledge/experiment_design.md > Unit of randomization and unit of inference (随机化单位与推断单位)",
+        "docs/tech knowledge/variance_reduction.md > Why reduce variance (方差缩减)"
+      ],
+      "vector_recall5": 1.0,
+      "vector_mrr5": 1.0,
+      "vector_top": [
+        "docs/tech knowledge/evaluation_metrics.md > Evaluation metrics for uplift > Qini curve and coefficient",
+        "docs/tech knowledge/statistical_inference.md > Statistical inference for experiments > Point estimate, confidence interval and p-value (点估计、置信区间、p 值)",
+        "docs/tech knowledge/experiment_design.md > Experiment design > Assignment probability (分配概率)"
+      ],
+      "hybrid_recall5": 1.0,
+      "hybrid_mrr5": 1.0,
+      "hybrid_top": [
+        "docs/tech knowledge/evaluation_metrics.md > Qini curve and coefficient",
+        "docs/tech knowledge/statistical_inference.md > Statistical inference for experiments > Point estimate, confidence interval and p-value (点估计、置信区间、p 值)",
+        "docs/tech knowledge/experiment_design.md > Experiment design > Assignment probability (分配概率)"
+      ],
+      "hybrid_k1.0_recall5": 1.0,
+      "hybrid_k1.0_mrr5": 1.0,
+      "hybrid_k1.0_top": [
+        "docs/tech knowledge/evaluation_metrics.md > Qini curve and coefficient",
+        "docs/tech knowledge/experiment_design.md > Unit of randomization and unit of inference (随机化单位与推断单位)",
+        "docs/tech knowledge/statistical_inference.md > Statistical inference for experiments > Point estimate, confidence interval and p-value (点估计、置信区间、p 值)"
+      ],
+      "hybrid_k0.25_recall5": 1.0,
+      "hybrid_k0.25_mrr5": 1.0,
+      "hybrid_k0.25_top": [
+        "docs/tech knowledge/evaluation_metrics.md > Qini curve and coefficient",
+        "docs/tech knowledge/statistical_inference.md > Statistical inference for experiments > Point estimate, confidence interval and p-value (点估计、置信区间、p 值)",
+        "docs/tech knowledge/experiment_design.md > Experiment design > Assignment probability (分配概率)"
+      ]
+    },
+    {
+      "id": "t01zh",
+      "subset": "qini",
+      "split": "dev",
+      "language": "zh",
+      "relevant": 1,
+      "tfidf_recall5": 1.0,
+      "tfidf_mrr5": 1.0,
+      "tfidf_top": [
+        "docs/tech knowledge/evaluation_metrics.md > Qini curve and coefficient"
+      ],
+      "vector_recall5": 1.0,
+      "vector_mrr5": 1.0,
+      "vector_top": [
+        "docs/tech knowledge/evaluation_metrics.md > Evaluation metrics for uplift > Qini curve and coefficient",
+        "docs/tech knowledge/experiment_operations.md > Running an experiment: data and operations > Continuous integration (CI, 持续集成)",
+        "docs/tech knowledge/statistical_inference.md > Statistical inference for experiments > Point estimate, confidence interval and p-value (点估计、置信区间、p 值)"
+      ],
+      "hybrid_recall5": 1.0,
+      "hybrid_mrr5": 1.0,
+      "hybrid_top": [
+        "docs/tech knowledge/evaluation_metrics.md > Qini curve and coefficient",
+        "docs/tech knowledge/experiment_operations.md > Running an experiment: data and operations > Continuous integration (CI, 持续集成)",
+        "docs/tech knowledge/statistical_inference.md > Statistical inference for experiments > Point estimate, confidence interval and p-value (点估计、置信区间、p 值)"
+      ],
+      "hybrid_k1.0_recall5": 1.0,
+      "hybrid_k1.0_mrr5": 1.0,
+      "hybrid_k1.0_top": [
+        "docs/tech knowledge/evaluation_metrics.md > Qini curve and coefficient",
+        "docs/tech knowledge/experiment_operations.md > Running an experiment: data and operations > Continuous integration (CI, 持续集成)",
+        "docs/tech knowledge/statistical_inference.md > Statistical inference for experiments > Point estimate, confidence interval and p-value (点估计、置信区间、p 值)"
+      ],
+      "hybrid_k0.25_recall5": 1.0,
+      "hybrid_k0.25_mrr5": 1.0,
+      "hybrid_k0.25_top": [
+        "docs/tech knowledge/evaluation_metrics.md > Qini curve and coefficient",
+        "docs/tech knowledge/experiment_operations.md > Running an experiment: data and operations > Continuous integration (CI, 持续集成)",
+        "docs/tech knowledge/statistical_inference.md > Statistical inference for experiments > Point estimate, confidence interval and p-value (点估计、置信区间、p 值)"
+      ]
+    },
+    {
+      "id": "t02en",
+      "subset": "cuped",
+      "split": "dev",
+      "language": "en",
+      "relevant": 1,
+      "tfidf_recall5": 1.0,
+      "tfidf_mrr5": 0.5,
+      "tfidf_top": [
+        "docs/tech knowledge/variance_reduction.md > Regression form (回归形式)",
+        "docs/tech knowledge/variance_reduction.md > CUPED (分组前数据调整)",
+        "docs/tech knowledge/variance_reduction.md > Why reduce variance (方差缩减)"
+      ],
+      "vector_recall5": 1.0,
+      "vector_mrr5": 1.0,
+      "vector_top": [
+        "docs/tech knowledge/variance_reduction.md > Variance reduction > CUPED (分组前数据调整)",
+        "docs/tech knowledge/variance_reduction.md > Variance reduction > Regression form (回归形式)",
+        "experiments/README.md > Experiments > Where the experiment chooses its outcome"
+      ],
+      "hybrid_recall5": 1.0,
+      "hybrid_mrr5": 1.0,
+      "hybrid_top": [
+        "docs/tech knowledge/variance_reduction.md > CUPED (分组前数据调整)",
+        "docs/tech knowledge/variance_reduction.md > Regression form (回归形式)",
+        "experiments/README.md > Where the experiment chooses its outcome"
+      ],
+      "hybrid_k1.0_recall5": 1.0,
+      "hybrid_k1.0_mrr5": 0.5,
+      "hybrid_k1.0_top": [
+        "docs/tech knowledge/variance_reduction.md > Regression form (回归形式)",
+        "docs/tech knowledge/variance_reduction.md > CUPED (分组前数据调整)",
+        "experiments/README.md > Where the experiment chooses its outcome"
+      ],
+      "hybrid_k0.25_recall5": 1.0,
+      "hybrid_k0.25_mrr5": 1.0,
+      "hybrid_k0.25_top": [
+        "docs/tech knowledge/variance_reduction.md > CUPED (分组前数据调整)",
+        "docs/tech knowledge/variance_reduction.md > Regression form (回归形式)",
+        "experiments/README.md > Where the experiment chooses its outcome"
+      ]
+    },
+    {
+      "id": "t02zh",
+      "subset": "cuped",
+      "split": "dev",
+      "language": "zh",
+      "relevant": 1,
+      "tfidf_recall5": 1.0,
+      "tfidf_mrr5": 0.5,
+      "tfidf_top": [
+        "docs/tech knowledge/variance_reduction.md > Regression form (回归形式)",
+        "docs/tech knowledge/variance_reduction.md > CUPED (分组前数据调整)",
+        "experiments/README.md > Where the experiment chooses its outcome"
+      ],
+      "vector_recall5": 1.0,
+      "vector_mrr5": 1.0,
+      "vector_top": [
+        "docs/tech knowledge/variance_reduction.md > Variance reduction > CUPED (分组前数据调整)",
+        "docs/tech knowledge/variance_reduction.md > Variance reduction > Regression form (回归形式)",
+        "docs/tech knowledge/coupon_economics.md > Coupon economics > Cost per incremental user vs per incremental order (每个增量下单用户成本与每个增量订单成本)"
+      ],
+      "hybrid_recall5": 1.0,
+      "hybrid_mrr5": 1.0,
+      "hybrid_top": [
+        "docs/tech knowledge/variance_reduction.md > CUPED (分组前数据调整)",
+        "docs/tech knowledge/variance_reduction.md > Regression form (回归形式)",
+        "docs/tech knowledge/coupon_economics.md > Coupon economics > Cost per incremental user vs per incremental order (每个增量下单用户成本与每个增量订单成本)"
+      ],
+      "hybrid_k1.0_recall5": 1.0,
+      "hybrid_k1.0_mrr5": 0.5,
+      "hybrid_k1.0_top": [
+        "docs/tech knowledge/variance_reduction.md > Regression form (回归形式)",
+        "docs/tech knowledge/variance_reduction.md > CUPED (分组前数据调整)",
+        "experiments/README.md > Where the experiment chooses its outcome"
+      ],
+      "hybrid_k0.25_recall5": 1.0,
+      "hybrid_k0.25_mrr5": 1.0,
+      "hybrid_k0.25_top": [
+        "docs/tech knowledge/variance_reduction.md > CUPED (分组前数据调整)",
+        "docs/tech knowledge/variance_reduction.md > Regression form (回归形式)",
+        "docs/tech knowledge/coupon_economics.md > Coupon economics > Cost per incremental user vs per incremental order (每个增量下单用户成本与每个增量订单成本)"
+      ]
+    },
+    {
+      "id": "t03en",
+      "subset": "threshold",
+      "split": "heldout",
+      "language": "en",
+      "relevant": 1,
+      "tfidf_recall5": 1.0,
+      "tfidf_mrr5": 1.0,
+      "tfidf_top": [
+        "docs/tech knowledge/coupon_economics.md > Threshold coupon (满减券)",
+        "docs/tech knowledge/coupon_economics.md > Nominal vs effective discount rate (名义与实际折扣率)",
+        "docs/tech knowledge/experiment_design.md > Treatment and control (Treatment／Control)"
+      ],
+      "vector_recall5": 1.0,
+      "vector_mrr5": 1.0,
+      "vector_top": [
+        "docs/tech knowledge/coupon_economics.md > Coupon economics > Threshold coupon (满减券)",
+        "docs/tech knowledge/coupon_economics.md > Coupon economics > Nominal vs effective discount rate (名义与实际折扣率)",
+        "docs/tech knowledge/coupon_economics.md > Coupon economics > Pull-forward effect (消费提前)"
+      ],
+      "hybrid_recall5": 1.0,
+      "hybrid_mrr5": 1.0,
+      "hybrid_top": [
+        "docs/tech knowledge/coupon_economics.md > Threshold coupon (满减券)",
+        "docs/tech knowledge/coupon_economics.md > Nominal vs effective discount rate (名义与实际折扣率)",
+        "docs/tech knowledge/experiment_design.md > Treatment and control (Treatment／Control)"
+      ],
+      "hybrid_k1.0_recall5": 1.0,
+      "hybrid_k1.0_mrr5": 1.0,
+      "hybrid_k1.0_top": [
+        "docs/tech knowledge/coupon_economics.md > Threshold coupon (满减券)",
+        "docs/tech knowledge/coupon_economics.md > Nominal vs effective discount rate (名义与实际折扣率)",
+        "docs/tech knowledge/experiment_design.md > Treatment and control (Treatment／Control)"
+      ],
+      "hybrid_k0.25_recall5": 1.0,
+      "hybrid_k0.25_mrr5": 1.0,
+      "hybrid_k0.25_top": [
+        "docs/tech knowledge/coupon_economics.md > Threshold coupon (满减券)",
+        "docs/tech knowledge/coupon_economics.md > Nominal vs effective discount rate (名义与实际折扣率)",
+        "docs/tech knowledge/coupon_economics.md > Coupon funnel: impression, claim, redemption (展示、领取、核销)"
+      ]
+    },
+    {
+      "id": "t03zh",
+      "subset": "threshold",
+      "split": "heldout",
+      "language": "zh",
+      "relevant": 1,
+      "tfidf_recall5": 1.0,
+      "tfidf_mrr5": 1.0,
+      "tfidf_top": [
+        "docs/tech knowledge/coupon_economics.md > Threshold coupon (满减券)"
+      ],
+      "vector_recall5": 1.0,
+      "vector_mrr5": 1.0,
+      "vector_top": [
+        "docs/tech knowledge/coupon_economics.md > Coupon economics > Threshold coupon (满减券)",
+        "docs/tech knowledge/coupon_economics.md > Coupon economics > Nominal vs effective discount rate (名义与实际折扣率)",
+        "docs/tech knowledge/coupon_economics.md > Coupon economics > Coupon funnel: impression, claim, redemption (展示、领取、核销)"
+      ],
+      "hybrid_recall5": 1.0,
+      "hybrid_mrr5": 1.0,
+      "hybrid_top": [
+        "docs/tech knowledge/coupon_economics.md > Threshold coupon (满减券)",
+        "docs/tech knowledge/coupon_economics.md > Coupon economics > Nominal vs effective discount rate (名义与实际折扣率)",
+        "docs/tech knowledge/coupon_economics.md > Coupon economics > Coupon funnel: impression, claim, redemption (展示、领取、核销)"
+      ],
+      "hybrid_k1.0_recall5": 1.0,
+      "hybrid_k1.0_mrr5": 1.0,
+      "hybrid_k1.0_top": [
+        "docs/tech knowledge/coupon_economics.md > Threshold coupon (满减券)",
+        "docs/tech knowledge/coupon_economics.md > Coupon economics > Nominal vs effective discount rate (名义与实际折扣率)",
+        "docs/tech knowledge/coupon_economics.md > Coupon economics > Coupon funnel: impression, claim, redemption (展示、领取、核销)"
+      ],
+      "hybrid_k0.25_recall5": 1.0,
+      "hybrid_k0.25_mrr5": 1.0,
+      "hybrid_k0.25_top": [
+        "docs/tech knowledge/coupon_economics.md > Threshold coupon (满减券)",
+        "docs/tech knowledge/coupon_economics.md > Coupon economics > Nominal vs effective discount rate (名义与实际折扣率)",
+        "docs/tech knowledge/coupon_economics.md > Coupon economics > Coupon funnel: impression, claim, redemption (展示、领取、核销)"
+      ]
+    },
+    {
+      "id": "t04en",
+      "subset": "srm",
+      "split": "dev",
+      "language": "en",
+      "relevant": 1,
+      "tfidf_recall5": 1.0,
+      "tfidf_mrr5": 1.0,
+      "tfidf_top": [
+        "docs/tech knowledge/ab_test_checks.md > Sample ratio mismatch (SRM)",
+        "docs/tech knowledge/experiment_design.md > Unit of randomization and unit of inference (随机化单位与推断单位)",
+        "docs/tech knowledge/ab_test_checks.md > Covariate balance"
+      ],
+      "vector_recall5": 1.0,
+      "vector_mrr5": 1.0,
+      "vector_top": [
+        "docs/tech knowledge/ab_test_checks.md > A/B test checks > Sample ratio mismatch (SRM)",
+        "docs/tech knowledge/ab_test_checks.md > A/B test checks > Covariate balance",
+        "docs/tech knowledge/ab_test_checks.md > A/B test checks > Sample size per arm (样本量)"
+      ],
+      "hybrid_recall5": 1.0,
+      "hybrid_mrr5": 1.0,
+      "hybrid_top": [
+        "docs/tech knowledge/ab_test_checks.md > Sample ratio mismatch (SRM)",
+        "docs/tech knowledge/ab_test_checks.md > Covariate balance",
+        "docs/tech knowledge/ab_test_checks.md > A/B test checks > Sample size per arm (样本量)"
+      ],
+      "hybrid_k1.0_recall5": 1.0,
+      "hybrid_k1.0_mrr5": 1.0,
+      "hybrid_k1.0_top": [
+        "docs/tech knowledge/ab_test_checks.md > Sample ratio mismatch (SRM)",
+        "docs/tech knowledge/ab_test_checks.md > Covariate balance",
+        "docs/tech knowledge/experiment_design.md > Unit of randomization and unit of inference (随机化单位与推断单位)"
+      ],
+      "hybrid_k0.25_recall5": 1.0,
+      "hybrid_k0.25_mrr5": 1.0,
+      "hybrid_k0.25_top": [
+        "docs/tech knowledge/ab_test_checks.md > Sample ratio mismatch (SRM)",
+        "docs/tech knowledge/ab_test_checks.md > Covariate balance",
+        "docs/tech knowledge/ab_test_checks.md > A/B test checks > Sample size per arm (样本量)"
+      ]
+    },
+    {
+      "id": "t04zh",
+      "subset": "srm",
+      "split": "dev",
+      "language": "zh",
+      "relevant": 1,
+      "tfidf_recall5": 0.0,
+      "tfidf_mrr5": 0.0,
+      "tfidf_top": [],
+      "vector_recall5": 1.0,
+      "vector_mrr5": 1.0,
+      "vector_top": [
+        "docs/tech knowledge/ab_test_checks.md > A/B test checks > Sample ratio mismatch (SRM)",
+        "docs/tech knowledge/ipw_and_propensity.md > IPW and propensity scores > Overlap and confounding",
+        "docs/tech knowledge/ab_test_checks.md > A/B test checks > Covariate balance"
+      ],
+      "hybrid_recall5": 1.0,
+      "hybrid_mrr5": 1.0,
+      "hybrid_top": [
+        "docs/tech knowledge/ab_test_checks.md > A/B test checks > Sample ratio mismatch (SRM)",
+        "docs/tech knowledge/ipw_and_propensity.md > IPW and propensity scores > Overlap and confounding",
+        "docs/tech knowledge/ab_test_checks.md > A/B test checks > Covariate balance"
+      ],
+      "hybrid_k1.0_recall5": 1.0,
+      "hybrid_k1.0_mrr5": 1.0,
+      "hybrid_k1.0_top": [
+        "docs/tech knowledge/ab_test_checks.md > A/B test checks > Sample ratio mismatch (SRM)",
+        "docs/tech knowledge/ipw_and_propensity.md > IPW and propensity scores > Overlap and confounding",
+        "docs/tech knowledge/ab_test_checks.md > A/B test checks > Covariate balance"
+      ],
+      "hybrid_k0.25_recall5": 1.0,
+      "hybrid_k0.25_mrr5": 1.0,
+      "hybrid_k0.25_top": [
+        "docs/tech knowledge/ab_test_checks.md > A/B test checks > Sample ratio mismatch (SRM)",
+        "docs/tech knowledge/ipw_and_propensity.md > IPW and propensity scores > Overlap and confounding",
+        "docs/tech knowledge/ab_test_checks.md > A/B test checks > Covariate balance"
+      ]
+    },
+    {
+      "id": "t05en",
+      "subset": "xlearner",
+      "split": "dev",
+      "language": "en",
+      "relevant": 1,
+      "tfidf_recall5": 1.0,
+      "tfidf_mrr5": 0.3333333333333333,
+      "tfidf_top": [
+        "docs/tech knowledge/estimator_selection.md > Randomized but unbalanced arms",
+        "docs/tech knowledge/experiment_design.md > Multi-arm experiment (多处理组实验)",
+        "docs/tech knowledge/uplift_learners.md > X-learner"
+      ],
+      "vector_recall5": 1.0,
+      "vector_mrr5": 1.0,
+      "vector_top": [
+        "docs/tech knowledge/uplift_learners.md > Uplift learners > X-learner",
+        "docs/tech knowledge/estimator_selection.md > Choosing an estimator by data type > Randomized but unbalanced arms",
+        "docs/tech knowledge/uplift_learners.md > Uplift learners > T-learner"
+      ],
+      "hybrid_recall5": 1.0,
+      "hybrid_mrr5": 1.0,
+      "hybrid_top": [
+        "docs/tech knowledge/uplift_learners.md > X-learner",
+        "docs/tech knowledge/estimator_selection.md > Randomized but unbalanced arms",
+        "docs/tech knowledge/uplift_learners.md > T-learner"
+      ],
+      "hybrid_k1.0_recall5": 1.0,
+      "hybrid_k1.0_mrr5": 0.5,
+      "hybrid_k1.0_top": [
+        "docs/tech knowledge/estimator_selection.md > Randomized but unbalanced arms",
+        "docs/tech knowledge/uplift_learners.md > X-learner",
+        "docs/tech knowledge/estimator_selection.md > Randomized and balanced"
+      ],
+      "hybrid_k0.25_recall5": 1.0,
+      "hybrid_k0.25_mrr5": 1.0,
+      "hybrid_k0.25_top": [
+        "docs/tech knowledge/uplift_learners.md > X-learner",
+        "docs/tech knowledge/estimator_selection.md > Randomized but unbalanced arms",
+        "docs/tech knowledge/uplift_learners.md > T-learner"
+      ]
+    },
+    {
+      "id": "t05zh",
+      "subset": "xlearner",
+      "split": "dev",
+      "language": "zh",
+      "relevant": 1,
+      "tfidf_recall5": 1.0,
+      "tfidf_mrr5": 0.5,
+      "tfidf_top": [
+        "docs/tech knowledge/estimator_selection.md > Randomized but unbalanced arms",
+        "docs/tech knowledge/uplift_learners.md > X-learner",
+        "docs/tech knowledge/causal_forest.md > When to use"
+      ],
+      "vector_recall5": 1.0,
+      "vector_mrr5": 1.0,
+      "vector_top": [
+        "docs/tech knowledge/uplift_learners.md > Uplift learners > X-learner",
+        "docs/tech knowledge/estimator_selection.md > Choosing an estimator by data type > Randomized but unbalanced arms",
+        "docs/tech knowledge/uplift_learners.md > Uplift learners > T-learner"
+      ],
+      "hybrid_recall5": 1.0,
+      "hybrid_mrr5": 1.0,
+      "hybrid_top": [
+        "docs/tech knowledge/uplift_learners.md > X-learner",
+        "docs/tech knowledge/estimator_selection.md > Randomized but unbalanced arms",
+        "docs/tech knowledge/uplift_learners.md > T-learner"
+      ],
+      "hybrid_k1.0_recall5": 1.0,
+      "hybrid_k1.0_mrr5": 0.5,
+      "hybrid_k1.0_top": [
+        "docs/tech knowledge/estimator_selection.md > Randomized but unbalanced arms",
+        "docs/tech knowledge/uplift_learners.md > X-learner",
+        "docs/tech knowledge/uplift_learners.md > T-learner"
+      ],
+      "hybrid_k0.25_recall5": 1.0,
+      "hybrid_k0.25_mrr5": 1.0,
+      "hybrid_k0.25_top": [
+        "docs/tech knowledge/uplift_learners.md > X-learner",
+        "docs/tech knowledge/estimator_selection.md > Randomized but unbalanced arms",
+        "docs/tech knowledge/uplift_learners.md > T-learner"
+      ]
+    },
+    {
+      "id": "t06en",
+      "subset": "pullforward",
+      "split": "heldout",
+      "language": "en",
+      "relevant": 1,
+      "tfidf_recall5": 0.0,
+      "tfidf_mrr5": 0.0,
+      "tfidf_top": [
+        "docs/tech knowledge/experiment_design.md > Stratified randomization (分层随机)",
+        "docs/tech knowledge/experiment_operations.md > Staged rollout and pilot (渐进上线与小流量试运行)",
+        "docs/tech knowledge/coupon_economics.md > Discount conditioning (等券习惯)"
+      ],
+      "vector_recall5": 1.0,
+      "vector_mrr5": 1.0,
+      "vector_top": [
+        "docs/tech knowledge/coupon_economics.md > Coupon economics > Pull-forward effect (消费提前)",
+        "docs/tech knowledge/coupon_economics.md > Coupon economics > Subsidizing organic orders (补贴自然订单)",
+        "docs/tech knowledge/coupon_economics.md > Coupon economics > Discount conditioning (等券习惯)"
+      ],
+      "hybrid_recall5": 1.0,
+      "hybrid_mrr5": 0.25,
+      "hybrid_top": [
+        "docs/tech knowledge/coupon_economics.md > Discount conditioning (等券习惯)",
+        "docs/tech knowledge/coupon_economics.md > Coupon funnel: impression, claim, redemption (展示、领取、核销)",
+        "docs/tech knowledge/coupon_economics.md > Cost per incremental user vs per incremental order (每个增量下单用户成本与每个增量订单成本)"
+      ],
+      "hybrid_k1.0_recall5": 1.0,
+      "hybrid_k1.0_mrr5": 0.2,
+      "hybrid_k1.0_top": [
+        "docs/tech knowledge/coupon_economics.md > Discount conditioning (等券习惯)",
+        "docs/tech knowledge/coupon_economics.md > Cost per incremental user vs per incremental order (每个增量下单用户成本与每个增量订单成本)",
+        "docs/tech knowledge/coupon_economics.md > Coupon funnel: impression, claim, redemption (展示、领取、核销)"
+      ],
+      "hybrid_k0.25_recall5": 1.0,
+      "hybrid_k0.25_mrr5": 0.25,
+      "hybrid_k0.25_top": [
+        "docs/tech knowledge/coupon_economics.md > Discount conditioning (等券习惯)",
+        "docs/tech knowledge/coupon_economics.md > Coupon funnel: impression, claim, redemption (展示、领取、核销)",
+        "docs/tech knowledge/coupon_economics.md > Cost per incremental user vs per incremental order (每个增量下单用户成本与每个增量订单成本)"
+      ]
+    },
+    {
+      "id": "t06zh",
+      "subset": "pullforward",
+      "split": "heldout",
+      "language": "zh",
+      "relevant": 1,
+      "tfidf_recall5": 0.0,
+      "tfidf_mrr5": 0.0,
+      "tfidf_top": [
+        "docs/tech knowledge/coupon_economics.md > Cost per incremental user vs per incremental order (每个增量下单用户成本与每个增量订单成本)"
+      ],
+      "vector_recall5": 1.0,
+      "vector_mrr5": 1.0,
+      "vector_top": [
+        "docs/tech knowledge/coupon_economics.md > Coupon economics > Pull-forward effect (消费提前)",
+        "docs/tech knowledge/coupon_economics.md > Coupon economics > Discount conditioning (等券习惯)",
+        "docs/tech knowledge/coupon_economics.md > Coupon economics > Subsidizing organic orders (补贴自然订单)"
+      ],
+      "hybrid_recall5": 1.0,
+      "hybrid_mrr5": 0.5,
+      "hybrid_top": [
+        "docs/tech knowledge/coupon_economics.md > Cost per incremental user vs per incremental order (每个增量下单用户成本与每个增量订单成本)",
+        "docs/tech knowledge/coupon_economics.md > Coupon economics > Pull-forward effect (消费提前)",
+        "docs/tech knowledge/coupon_economics.md > Coupon economics > Discount conditioning (等券习惯)"
+      ],
+      "hybrid_k1.0_recall5": 1.0,
+      "hybrid_k1.0_mrr5": 0.5,
+      "hybrid_k1.0_top": [
+        "docs/tech knowledge/coupon_economics.md > Cost per incremental user vs per incremental order (每个增量下单用户成本与每个增量订单成本)",
+        "docs/tech knowledge/coupon_economics.md > Coupon economics > Pull-forward effect (消费提前)",
+        "docs/tech knowledge/coupon_economics.md > Coupon economics > Discount conditioning (等券习惯)"
+      ],
+      "hybrid_k0.25_recall5": 1.0,
+      "hybrid_k0.25_mrr5": 0.5,
+      "hybrid_k0.25_top": [
+        "docs/tech knowledge/coupon_economics.md > Cost per incremental user vs per incremental order (每个增量下单用户成本与每个增量订单成本)",
+        "docs/tech knowledge/coupon_economics.md > Coupon economics > Pull-forward effect (消费提前)",
+        "docs/tech knowledge/coupon_economics.md > Coupon economics > Discount conditioning (等券习惯)"
+      ]
+    },
+    {
+      "id": "p01en",
+      "subset": "plan",
+      "split": "dev",
+      "language": "en",
+      "relevant": 2,
+      "tfidf_recall5": 1.0,
+      "tfidf_mrr5": 0.25,
+      "tfidf_top": [
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > Background",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > 6. Follow-up experiment",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > coupon_30d_retention_01"
+      ],
+      "vector_recall5": 1.0,
+      "vector_mrr5": 0.5,
+      "vector_top": [
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > coupon_30d_retention: experiment plan > Background",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > coupon_30d_retention: experiment plan > 2. Treatment and control",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > coupon_30d_retention: experiment plan > 1. Question"
+      ],
+      "hybrid_recall5": 1.0,
+      "hybrid_mrr5": 0.3333333333333333,
+      "hybrid_top": [
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > 5. Parameters",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > Background",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > 2. Treatment and control"
+      ],
+      "hybrid_k1.0_recall5": 1.0,
+      "hybrid_k1.0_mrr5": 0.3333333333333333,
+      "hybrid_k1.0_top": [
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > 5. Parameters",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > Background",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > 2. Treatment and control"
+      ],
+      "hybrid_k0.25_recall5": 1.0,
+      "hybrid_k0.25_mrr5": 0.3333333333333333,
+      "hybrid_k0.25_top": [
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > 5. Parameters",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > Background",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > 2. Treatment and control"
+      ]
+    },
+    {
+      "id": "p01zh",
+      "subset": "plan",
+      "split": "dev",
+      "language": "zh",
+      "relevant": 2,
+      "tfidf_recall5": 0.0,
+      "tfidf_mrr5": 0.0,
+      "tfidf_top": [],
+      "vector_recall5": 1.0,
+      "vector_mrr5": 1.0,
+      "vector_top": [
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > coupon_30d_retention: experiment plan > 2. Treatment and control",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > coupon_30d_retention: experiment plan > Background",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > coupon_30d_retention: experiment plan"
+      ],
+      "hybrid_recall5": 1.0,
+      "hybrid_mrr5": 0.5,
+      "hybrid_top": [
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > coupon_30d_retention: experiment plan > 5. Parameters > 5.7 Online policy test",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > coupon_30d_retention: experiment plan > 2. Treatment and control",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > coupon_30d_retention: experiment plan > Background"
+      ],
+      "hybrid_k1.0_recall5": 1.0,
+      "hybrid_k1.0_mrr5": 0.5,
+      "hybrid_k1.0_top": [
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > coupon_30d_retention: experiment plan > 5. Parameters > 5.7 Online policy test",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > coupon_30d_retention: experiment plan > 2. Treatment and control",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > coupon_30d_retention: experiment plan > Background"
+      ],
+      "hybrid_k0.25_recall5": 1.0,
+      "hybrid_k0.25_mrr5": 0.5,
+      "hybrid_k0.25_top": [
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > coupon_30d_retention: experiment plan > 5. Parameters > 5.7 Online policy test",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > coupon_30d_retention: experiment plan > 2. Treatment and control",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > coupon_30d_retention: experiment plan > Background"
+      ]
+    },
+    {
+      "id": "p02en",
+      "subset": "online",
+      "split": "dev",
+      "language": "en",
+      "relevant": 1,
+      "tfidf_recall5": 0.0,
+      "tfidf_mrr5": 0.0,
+      "tfidf_top": [
+        "experiments/coupon_30d_retention/results/run009/09_monitor.md > What is monitored, and what it is compared with",
+        "experiments/coupon_30d_retention/results/run009/report.md > Promotion gate",
+        "experiments/coupon_30d_retention/results/run009/report.md > Lessons from earlier rounds"
+      ],
+      "vector_recall5": 1.0,
+      "vector_mrr5": 1.0,
+      "vector_top": [
+        "experiments/coupon_30d_retention/results/run009/08_online_test.md > Step 8 · Online test · coupon_30d_retention · run009 > Tab: 1 Test and outcomes > 2 · Candidate policy under test",
+        "experiments/coupon_30d_retention/results/run009/09_monitor.md > Step 9 · Monitor · coupon_30d_retention · run009 > Tab: Policy",
+        "experiments/coupon_30d_retention/results/run009/10_record.md > Step 10 · Record · coupon_30d_retention · run009 > Tab: 1 Stage summary > 6 · Policy"
+      ],
+      "hybrid_recall5": 1.0,
+      "hybrid_mrr5": 1.0,
+      "hybrid_top": [
+        "experiments/coupon_30d_retention/results/run009/08_online_test.md > Step 8 · Online test · coupon_30d_retention · run009 > Tab: 1 Test and outcomes > 2 · Candidate policy under test",
+        "experiments/coupon_30d_retention/results/run009/09_monitor.md > Step 9 · Monitor · coupon_30d_retention · run009 > Tab: Policy",
+        "experiments/coupon_30d_retention/results/run009/report.md > Promotion gate"
+      ],
+      "hybrid_k1.0_recall5": 1.0,
+      "hybrid_k1.0_mrr5": 1.0,
+      "hybrid_k1.0_top": [
+        "experiments/coupon_30d_retention/results/run009/08_online_test.md > Step 8 · Online test · coupon_30d_retention · run009 > Tab: 1 Test and outcomes > 2 · Candidate policy under test",
+        "experiments/coupon_30d_retention/results/run009/report.md > Promotion gate",
+        "experiments/coupon_30d_retention/results/run009/09_monitor.md > Step 9 · Monitor · coupon_30d_retention · run009 > Tab: Policy"
+      ],
+      "hybrid_k0.25_recall5": 1.0,
+      "hybrid_k0.25_mrr5": 1.0,
+      "hybrid_k0.25_top": [
+        "experiments/coupon_30d_retention/results/run009/08_online_test.md > Step 8 · Online test · coupon_30d_retention · run009 > Tab: 1 Test and outcomes > 2 · Candidate policy under test",
+        "experiments/coupon_30d_retention/results/run009/09_monitor.md > Step 9 · Monitor · coupon_30d_retention · run009 > Tab: Policy",
+        "experiments/coupon_30d_retention/results/run009/report.md > Promotion gate"
+      ]
+    },
+    {
+      "id": "p02zh",
+      "subset": "online",
+      "split": "dev",
+      "language": "zh",
+      "relevant": 1,
+      "tfidf_recall5": 0.0,
+      "tfidf_mrr5": 0.0,
+      "tfidf_top": [],
+      "vector_recall5": 1.0,
+      "vector_mrr5": 0.5,
+      "vector_top": [
+        "experiments/coupon_30d_retention/results/run009/10_record.md > Step 10 · Record · coupon_30d_retention · run009 > Tab: 1 Stage summary > 8 · Online test",
+        "experiments/coupon_30d_retention/results/run009/08_online_test.md > Step 8 · Online test · coupon_30d_retention · run009",
+        "experiments/coupon_30d_retention/results/run009/08_online_test.md > Step 8 · Online test · coupon_30d_retention · run009 > Tab: 1 Test and outcomes > 2 · Candidate policy under test"
+      ],
+      "hybrid_recall5": 1.0,
+      "hybrid_mrr5": 1.0,
+      "hybrid_top": [
+        "experiments/coupon_30d_retention/results/run009/08_online_test.md > Step 8 · Online test · coupon_30d_retention · run009 > Tab: 4 Against the prediction baseline",
+        "experiments/coupon_30d_retention/results/run009/08_online_test.md > Step 8 · Online test · coupon_30d_retention · run009 > Tab: 1 Test and outcomes > 2 · Candidate policy under test",
+        "experiments/coupon_30d_retention/results/run009/10_record.md > Step 10 · Record · coupon_30d_retention · run009 > Tab: 1 Stage summary > 8 · Online test"
+      ],
+      "hybrid_k1.0_recall5": 1.0,
+      "hybrid_k1.0_mrr5": 1.0,
+      "hybrid_k1.0_top": [
+        "experiments/coupon_30d_retention/results/run009/08_online_test.md > Step 8 · Online test · coupon_30d_retention · run009 > Tab: 4 Against the prediction baseline",
+        "experiments/coupon_30d_retention/results/run009/08_online_test.md > Step 8 · Online test · coupon_30d_retention · run009 > Tab: 1 Test and outcomes > 2 · Candidate policy under test",
+        "experiments/coupon_30d_retention/results/run009/10_record.md > Step 10 · Record · coupon_30d_retention · run009 > Tab: 1 Stage summary > 8 · Online test"
+      ],
+      "hybrid_k0.25_recall5": 1.0,
+      "hybrid_k0.25_mrr5": 1.0,
+      "hybrid_k0.25_top": [
+        "experiments/coupon_30d_retention/results/run009/08_online_test.md > Step 8 · Online test · coupon_30d_retention · run009 > Tab: 4 Against the prediction baseline",
+        "experiments/coupon_30d_retention/results/run009/08_online_test.md > Step 8 · Online test · coupon_30d_retention · run009 > Tab: 1 Test and outcomes > 2 · Candidate policy under test",
+        "experiments/coupon_30d_retention/results/run009/10_record.md > Step 10 · Record · coupon_30d_retention · run009 > Tab: 1 Stage summary > 8 · Online test"
+      ]
+    },
+    {
+      "id": "p03en",
+      "subset": "monitor",
+      "split": "heldout",
+      "language": "en",
+      "relevant": 1,
+      "tfidf_recall5": 1.0,
+      "tfidf_mrr5": 1.0,
+      "tfidf_top": [
+        "experiments/coupon_30d_retention/results/run009/09_monitor.md > What is monitored, and what it is compared with",
+        "experiments/coupon_30d_retention/results/run009/09_monitor.md > 09_monitor",
+        "experiments/coupon_30d_retention/results/run009/report.md > report"
+      ],
+      "vector_recall5": 1.0,
+      "vector_mrr5": 1.0,
+      "vector_top": [
+        "experiments/coupon_30d_retention/results/run009/09_monitor.md > Step 9 · Monitor · coupon_30d_retention · run009 > What is monitored, and what it is compared with",
+        "experiments/coupon_30d_retention/results/run009/09_monitor.md > Step 9 · Monitor · coupon_30d_retention · run009 > What is monitored, and what it is compared with",
+        "experiments/coupon_30d_retention/results/run009/09_monitor.md > Step 9 · Monitor · coupon_30d_retention · run009 > Tab: Policy"
+      ],
+      "hybrid_recall5": 1.0,
+      "hybrid_mrr5": 1.0,
+      "hybrid_top": [
+        "experiments/coupon_30d_retention/results/run009/09_monitor.md > What is monitored, and what it is compared with",
+        "experiments/coupon_30d_retention/results/run009/08_online_test.md > Step 8 · Online test · coupon_30d_retention · run009 > Tab: 4 Against the prediction baseline > 1 · What is compared",
+        "experiments/coupon_30d_retention/results/run009/09_monitor.md > Tab: Policy"
+      ],
+      "hybrid_k1.0_recall5": 1.0,
+      "hybrid_k1.0_mrr5": 1.0,
+      "hybrid_k1.0_top": [
+        "experiments/coupon_30d_retention/results/run009/09_monitor.md > What is monitored, and what it is compared with",
+        "experiments/coupon_30d_retention/results/run009/09_monitor.md > Tab: Policy",
+        "experiments/coupon_30d_retention/results/run009/09_monitor.md > Tab: Out-of-distribution response"
+      ],
+      "hybrid_k0.25_recall5": 1.0,
+      "hybrid_k0.25_mrr5": 1.0,
+      "hybrid_k0.25_top": [
+        "experiments/coupon_30d_retention/results/run009/09_monitor.md > What is monitored, and what it is compared with",
+        "experiments/coupon_30d_retention/results/run009/08_online_test.md > Step 8 · Online test · coupon_30d_retention · run009 > Tab: 4 Against the prediction baseline > 1 · What is compared",
+        "experiments/coupon_30d_retention/results/run009/09_monitor.md > Tab: Policy"
+      ]
+    },
+    {
+      "id": "p03zh",
+      "subset": "monitor",
+      "split": "heldout",
+      "language": "zh",
+      "relevant": 1,
+      "tfidf_recall5": 0.0,
+      "tfidf_mrr5": 0.0,
+      "tfidf_top": [
+        "experiments/coupon_30d_retention/results/run009/report.md > Model selection",
+        "experiments/coupon_30d_retention/results/run009/05_evaluate.md > Tab: 3 Treatment ranking",
+        "experiments/coupon_30d_retention/results/run009/02_treatment.md > Snapshots"
+      ],
+      "vector_recall5": 1.0,
+      "vector_mrr5": 1.0,
+      "vector_top": [
+        "experiments/coupon_30d_retention/results/run009/09_monitor.md > Step 9 · Monitor · coupon_30d_retention · run009 > What is monitored, and what it is compared with",
+        "experiments/coupon_30d_retention/results/run009/09_monitor.md > Step 9 · Monitor · coupon_30d_retention · run009 > What is monitored, and what it is compared with",
+        "experiments/coupon_30d_retention/results/run009/09_monitor.md > Step 9 · Monitor · coupon_30d_retention · run009 > Tab: Policy"
+      ],
+      "hybrid_recall5": 1.0,
+      "hybrid_mrr5": 1.0,
+      "hybrid_top": [
+        "experiments/coupon_30d_retention/results/run009/09_monitor.md > Step 9 · Monitor · coupon_30d_retention · run009 > What is monitored, and what it is compared with",
+        "experiments/coupon_30d_retention/results/run009/08_online_test.md > Step 8 · Online test · coupon_30d_retention · run009 > Tab: 4 Against the prediction baseline > 1 · What is compared",
+        "experiments/coupon_30d_retention/results/run009/09_monitor.md > Step 9 · Monitor · coupon_30d_retention · run009 > Tab: Policy"
+      ],
+      "hybrid_k1.0_recall5": 1.0,
+      "hybrid_k1.0_mrr5": 1.0,
+      "hybrid_k1.0_top": [
+        "experiments/coupon_30d_retention/results/run009/09_monitor.md > Step 9 · Monitor · coupon_30d_retention · run009 > What is monitored, and what it is compared with",
+        "experiments/coupon_30d_retention/results/run009/08_online_test.md > Step 8 · Online test · coupon_30d_retention · run009 > Tab: 4 Against the prediction baseline > 1 · What is compared",
+        "experiments/coupon_30d_retention/results/run009/report.md > Model selection"
+      ],
+      "hybrid_k0.25_recall5": 1.0,
+      "hybrid_k0.25_mrr5": 1.0,
+      "hybrid_k0.25_top": [
+        "experiments/coupon_30d_retention/results/run009/09_monitor.md > Step 9 · Monitor · coupon_30d_retention · run009 > What is monitored, and what it is compared with",
+        "experiments/coupon_30d_retention/results/run009/08_online_test.md > Step 8 · Online test · coupon_30d_retention · run009 > Tab: 4 Against the prediction baseline > 1 · What is compared",
+        "experiments/coupon_30d_retention/results/run009/09_monitor.md > Step 9 · Monitor · coupon_30d_retention · run009 > Tab: Policy"
+      ]
+    },
+    {
+      "id": "p06en",
+      "subset": "arms",
+      "split": "heldout",
+      "language": "en",
+      "relevant": 1,
+      "tfidf_recall5": 1.0,
+      "tfidf_mrr5": 0.2,
+      "tfidf_top": [
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > Background",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > coupon_30d_retention_01",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > 1. Question"
+      ],
+      "vector_recall5": 1.0,
+      "vector_mrr5": 1.0,
+      "vector_top": [
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > coupon_30d_retention: experiment plan > 2. Treatment and control",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > coupon_30d_retention: experiment plan > Background",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > coupon_30d_retention: experiment plan"
+      ],
+      "hybrid_recall5": 1.0,
+      "hybrid_mrr5": 0.3333333333333333,
+      "hybrid_top": [
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > 5. Parameters",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > Background",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > 2. Treatment and control"
+      ],
+      "hybrid_k1.0_recall5": 1.0,
+      "hybrid_k1.0_mrr5": 0.25,
+      "hybrid_k1.0_top": [
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > 5. Parameters",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > Background",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > coupon_30d_retention_01"
+      ],
+      "hybrid_k0.25_recall5": 1.0,
+      "hybrid_k0.25_mrr5": 0.5,
+      "hybrid_k0.25_top": [
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > 5. Parameters",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > 2. Treatment and control",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > Background"
+      ]
+    },
+    {
+      "id": "p06zh",
+      "subset": "arms",
+      "split": "heldout",
+      "language": "zh",
+      "relevant": 1,
+      "tfidf_recall5": 0.0,
+      "tfidf_mrr5": 0.0,
+      "tfidf_top": [],
+      "vector_recall5": 1.0,
+      "vector_mrr5": 1.0,
+      "vector_top": [
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > coupon_30d_retention: experiment plan > 2. Treatment and control",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > coupon_30d_retention: experiment plan > Background",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > coupon_30d_retention: experiment plan"
+      ],
+      "hybrid_recall5": 1.0,
+      "hybrid_mrr5": 0.5,
+      "hybrid_top": [
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > coupon_30d_retention: experiment plan > 5. Parameters > 5.7 Online policy test",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > coupon_30d_retention: experiment plan > 2. Treatment and control",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > coupon_30d_retention: experiment plan > Background"
+      ],
+      "hybrid_k1.0_recall5": 1.0,
+      "hybrid_k1.0_mrr5": 0.5,
+      "hybrid_k1.0_top": [
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > coupon_30d_retention: experiment plan > 5. Parameters > 5.7 Online policy test",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > coupon_30d_retention: experiment plan > 2. Treatment and control",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > coupon_30d_retention: experiment plan > Background"
+      ],
+      "hybrid_k0.25_recall5": 1.0,
+      "hybrid_k0.25_mrr5": 0.5,
+      "hybrid_k0.25_top": [
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > coupon_30d_retention: experiment plan > 5. Parameters > 5.7 Online policy test",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > coupon_30d_retention: experiment plan > 2. Treatment and control",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > coupon_30d_retention: experiment plan > Background"
+      ]
+    },
+    {
+      "id": "v01en",
+      "subset": "denominator",
+      "split": "heldout",
+      "language": "en",
+      "relevant": 1,
+      "tfidf_recall5": 0.0,
+      "tfidf_mrr5": 0.0,
+      "tfidf_top": [
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_top20_03.md > coupon_30d_retention_top20_03",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_top20_03.md > 6. Parameters",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_top20_03.md > Background"
+      ],
+      "vector_recall5": 1.0,
+      "vector_mrr5": 1.0,
+      "vector_top": [
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_top20_03.md > coupon_30d_retention_top20_03: experiment plan > 3. Index",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_top20_03.md > coupon_30d_retention_top20_03: experiment plan > 3. Index",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_top20_03.md > coupon_30d_retention_top20_03: experiment plan > 3. Index"
+      ],
+      "hybrid_recall5": 1.0,
+      "hybrid_mrr5": 1.0,
+      "hybrid_top": [
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_top20_03.md > 3. Index",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_top20_03.md > 6. Parameters",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_top20_03.md > 1. Question"
+      ],
+      "hybrid_k1.0_recall5": 1.0,
+      "hybrid_k1.0_mrr5": 1.0,
+      "hybrid_k1.0_top": [
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_top20_03.md > 3. Index",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_top20_03.md > 6. Parameters",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_top20_03.md > 1. Question"
+      ],
+      "hybrid_k0.25_recall5": 1.0,
+      "hybrid_k0.25_mrr5": 1.0,
+      "hybrid_k0.25_top": [
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_top20_03.md > 3. Index",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_top20_03.md > 6. Parameters",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_top20_03.md > 1. Question"
+      ]
+    },
+    {
+      "id": "v01zh",
+      "subset": "denominator",
+      "split": "heldout",
+      "language": "zh",
+      "relevant": 1,
+      "tfidf_recall5": 0.0,
+      "tfidf_mrr5": 0.0,
+      "tfidf_top": [
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_top20_03.md > coupon_30d_retention_top20_03",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_top20_03.md > Background",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_top20_03.md > 1. Question"
+      ],
+      "vector_recall5": 1.0,
+      "vector_mrr5": 1.0,
+      "vector_top": [
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_top20_03.md > coupon_30d_retention_top20_03: experiment plan > 3. Index",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_top20_03.md > coupon_30d_retention_top20_03: experiment plan > 3. Index",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_top20_03.md > coupon_30d_retention_top20_03: experiment plan > 3. Index"
+      ],
+      "hybrid_recall5": 1.0,
+      "hybrid_mrr5": 1.0,
+      "hybrid_top": [
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_top20_03.md > coupon_30d_retention_top20_03: experiment plan > 3. Index",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_top20_03.md > coupon_30d_retention_top20_03: experiment plan > 6. Parameters > 6.4 Data checks",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_top20_03.md > 1. Question"
+      ],
+      "hybrid_k1.0_recall5": 1.0,
+      "hybrid_k1.0_mrr5": 1.0,
+      "hybrid_k1.0_top": [
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_top20_03.md > coupon_30d_retention_top20_03: experiment plan > 3. Index",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_top20_03.md > 1. Question",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_top20_03.md > 2. Treatment and control"
+      ],
+      "hybrid_k0.25_recall5": 1.0,
+      "hybrid_k0.25_mrr5": 1.0,
+      "hybrid_k0.25_top": [
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_top20_03.md > coupon_30d_retention_top20_03: experiment plan > 3. Index",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_top20_03.md > coupon_30d_retention_top20_03: experiment plan > 6. Parameters > 6.4 Data checks",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_top20_03.md > 1. Question"
+      ]
+    },
+    {
+      "id": "v02en",
+      "subset": "decision_rules",
+      "split": "dev",
+      "language": "en",
+      "relevant": 1,
+      "tfidf_recall5": 1.0,
+      "tfidf_mrr5": 0.2,
+      "tfidf_top": [
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_top20_02.md > 8. Rollout and rollback",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_top20_02.md > 1. Question",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_top20_02.md > Background"
+      ],
+      "vector_recall5": 1.0,
+      "vector_mrr5": 1.0,
+      "vector_top": [
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_top20_02.md > coupon_30d_retention_top20_02: experiment plan > 5. Estimand, estimator and decision > 5.3 Decision rules",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_top20_02.md > coupon_30d_retention_top20_02: experiment plan > 1. Question",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_top20_02.md > coupon_30d_retention_top20_02: experiment plan > 2. Treatment and control"
+      ],
+      "hybrid_recall5": 1.0,
+      "hybrid_mrr5": 1.0,
+      "hybrid_top": [
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_top20_02.md > 5. Estimand, estimator and decision",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_top20_02.md > 2. Treatment and control",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_top20_02.md > 6. Parameters"
+      ],
+      "hybrid_k1.0_recall5": 1.0,
+      "hybrid_k1.0_mrr5": 1.0,
+      "hybrid_k1.0_top": [
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_top20_02.md > 5. Estimand, estimator and decision",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_top20_02.md > 2. Treatment and control",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_top20_02.md > 6. Parameters"
+      ],
+      "hybrid_k0.25_recall5": 1.0,
+      "hybrid_k0.25_mrr5": 1.0,
+      "hybrid_k0.25_top": [
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_top20_02.md > 5. Estimand, estimator and decision",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_top20_02.md > 2. Treatment and control",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_top20_02.md > 6. Parameters"
+      ]
+    },
+    {
+      "id": "v03en",
+      "subset": "sizes",
+      "split": "dev",
+      "language": "en",
+      "relevant": 1,
+      "tfidf_recall5": 1.0,
+      "tfidf_mrr5": 0.2,
+      "tfidf_top": [
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > coupon_30d_retention_01",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > Background",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > 6. Follow-up experiment"
+      ],
+      "vector_recall5": 1.0,
+      "vector_mrr5": 0.5,
+      "vector_top": [
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > coupon_30d_retention: experiment plan",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > coupon_30d_retention: experiment plan > 5. Parameters > 5.4 Sizes and design",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > coupon_30d_retention: experiment plan > 2. Treatment and control"
+      ],
+      "hybrid_recall5": 1.0,
+      "hybrid_mrr5": 1.0,
+      "hybrid_top": [
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > 5. Parameters",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > coupon_30d_retention_01",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > 2. Treatment and control"
+      ],
+      "hybrid_k1.0_recall5": 1.0,
+      "hybrid_k1.0_mrr5": 1.0,
+      "hybrid_k1.0_top": [
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > 5. Parameters",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > coupon_30d_retention_01",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > 2. Treatment and control"
+      ],
+      "hybrid_k0.25_recall5": 1.0,
+      "hybrid_k0.25_mrr5": 1.0,
+      "hybrid_k0.25_top": [
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > 5. Parameters",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > coupon_30d_retention_01",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > 2. Treatment and control"
+      ]
+    },
+    {
+      "id": "n04en",
+      "subset": "auuc",
+      "split": "dev",
+      "language": "en",
+      "relevant": 0,
+      "tfidf_recall5": null,
+      "tfidf_mrr5": null,
+      "tfidf_top": [
+        "docs/tech knowledge/variance_reduction.md > Why reduce variance (方差缩减)",
+        "docs/tech knowledge/experiment_design.md > Unit of randomization and unit of inference (随机化单位与推断单位)",
+        "docs/tech knowledge/ipw_and_propensity.md > Overlap and confounding"
+      ],
+      "vector_recall5": null,
+      "vector_mrr5": null,
+      "vector_top": [
+        "docs/tech knowledge/evaluation_metrics.md > Evaluation metrics for uplift > ROC curve and ROC-AUC",
+        "docs/tech knowledge/evaluation_metrics.md > Evaluation metrics for uplift > ROC curve and ROC-AUC",
+        "docs/tech knowledge/ab_test_checks.md > A/B test checks > A/A test (A/A 测试)"
+      ],
+      "hybrid_recall5": null,
+      "hybrid_mrr5": null,
+      "hybrid_top": [
+        "docs/tech knowledge/evaluation_metrics.md > ROC curve and ROC-AUC",
+        "docs/tech knowledge/ab_test_checks.md > A/B test checks > A/A test (A/A 测试)",
+        "docs/tech knowledge/uplift_learners.md > Uplift learners > Train, validation and test split by user"
+      ],
+      "hybrid_k1.0_recall5": null,
+      "hybrid_k1.0_mrr5": null,
+      "hybrid_k1.0_top": [
+        "docs/tech knowledge/evaluation_metrics.md > ROC curve and ROC-AUC",
+        "docs/tech knowledge/variance_reduction.md > Why reduce variance (方差缩减)",
+        "docs/tech knowledge/experiment_design.md > Unit of randomization and unit of inference (随机化单位与推断单位)"
+      ],
+      "hybrid_k0.25_recall5": null,
+      "hybrid_k0.25_mrr5": null,
+      "hybrid_k0.25_top": [
+        "docs/tech knowledge/evaluation_metrics.md > ROC curve and ROC-AUC",
+        "docs/tech knowledge/ab_test_checks.md > A/B test checks > A/A test (A/A 测试)",
+        "docs/tech knowledge/uplift_learners.md > Uplift learners > Train, validation and test split by user"
+      ]
+    },
+    {
+      "id": "i01en",
+      "subset": "ids",
+      "split": "dev",
+      "language": "en",
+      "relevant": 1,
+      "tfidf_recall5": 1.0,
+      "tfidf_mrr5": 1.0,
+      "tfidf_top": [
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > 4. User Feature",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > 2. Treatment and control",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > 1. Question"
+      ],
+      "vector_recall5": 0.0,
+      "vector_mrr5": 0.0,
+      "vector_top": [
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > coupon_30d_retention: experiment plan > 2. Treatment and control",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > coupon_30d_retention: experiment plan > 1. Question"
+      ],
+      "hybrid_recall5": 1.0,
+      "hybrid_mrr5": 0.3333333333333333,
+      "hybrid_top": [
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > 2. Treatment and control",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > 1. Question",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > 4. User Feature"
+      ],
+      "hybrid_k1.0_recall5": 1.0,
+      "hybrid_k1.0_mrr5": 0.3333333333333333,
+      "hybrid_k1.0_top": [
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > 2. Treatment and control",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > 1. Question",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > 4. User Feature"
+      ],
+      "hybrid_k0.25_recall5": 1.0,
+      "hybrid_k0.25_mrr5": 0.3333333333333333,
+      "hybrid_k0.25_top": [
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > 2. Treatment and control",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > 1. Question",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > 4. User Feature"
+      ]
+    },
+    {
+      "id": "i02en",
+      "subset": "ids",
+      "split": "dev",
+      "language": "en",
+      "relevant": 1,
+      "tfidf_recall5": 1.0,
+      "tfidf_mrr5": 1.0,
+      "tfidf_top": [
+        "docs/tech knowledge/evaluation_metrics.md > PEHE",
+        "docs/tech knowledge/experiment_design.md > Unit of randomization and unit of inference (随机化单位与推断单位)",
+        "docs/tech knowledge/variance_reduction.md > Why reduce variance (方差缩减)"
+      ],
+      "vector_recall5": 1.0,
+      "vector_mrr5": 1.0,
+      "vector_top": [
+        "docs/tech knowledge/evaluation_metrics.md > Evaluation metrics for uplift > PEHE",
+        "docs/tech knowledge/statistical_inference.md > Statistical inference for experiments > Point estimate, confidence interval and p-value (点估计、置信区间、p 值)",
+        "docs/tech knowledge/ab_test_checks.md > A/B test checks > Peeking and fixed-horizon tests (中途查看与固定终点)"
+      ],
+      "hybrid_recall5": 1.0,
+      "hybrid_mrr5": 1.0,
+      "hybrid_top": [
+        "docs/tech knowledge/evaluation_metrics.md > PEHE",
+        "docs/tech knowledge/statistical_inference.md > Statistical inference for experiments > Point estimate, confidence interval and p-value (点估计、置信区间、p 值)",
+        "docs/tech knowledge/ab_test_checks.md > A/B test checks > Peeking and fixed-horizon tests (中途查看与固定终点)"
+      ],
+      "hybrid_k1.0_recall5": 1.0,
+      "hybrid_k1.0_mrr5": 1.0,
+      "hybrid_k1.0_top": [
+        "docs/tech knowledge/evaluation_metrics.md > PEHE",
+        "docs/tech knowledge/experiment_design.md > Unit of randomization and unit of inference (随机化单位与推断单位)",
+        "docs/tech knowledge/statistical_inference.md > Statistical inference for experiments > Point estimate, confidence interval and p-value (点估计、置信区间、p 值)"
+      ],
+      "hybrid_k0.25_recall5": 1.0,
+      "hybrid_k0.25_mrr5": 1.0,
+      "hybrid_k0.25_top": [
+        "docs/tech knowledge/evaluation_metrics.md > PEHE",
+        "docs/tech knowledge/statistical_inference.md > Statistical inference for experiments > Point estimate, confidence interval and p-value (点估计、置信区间、p 值)",
+        "docs/tech knowledge/ab_test_checks.md > A/B test checks > Peeking and fixed-horizon tests (中途查看与固定终点)"
+      ]
+    },
+    {
+      "id": "i03en",
+      "subset": "ids",
+      "split": "heldout",
+      "language": "en",
+      "relevant": 1,
+      "tfidf_recall5": 1.0,
+      "tfidf_mrr5": 1.0,
+      "tfidf_top": [
+        "docs/tech knowledge/ab_test_checks.md > Intention-to-treat (按分配分析)",
+        "docs/tech knowledge/ab_test_checks.md > Covariate balance",
+        "docs/tech knowledge/variance_reduction.md > Why reduce variance (方差缩减)"
+      ],
+      "vector_recall5": 1.0,
+      "vector_mrr5": 1.0,
+      "vector_top": [
+        "docs/tech knowledge/ab_test_checks.md > A/B test checks > Intention-to-treat (按分配分析)",
+        "docs/tech knowledge/statistical_inference.md > Statistical inference for experiments > Point estimate, confidence interval and p-value (点估计、置信区间、p 值)",
+        "docs/tech knowledge/experiment_design.md > Experiment design > Pre-analysis plan (预先分析计划)"
+      ],
+      "hybrid_recall5": 1.0,
+      "hybrid_mrr5": 1.0,
+      "hybrid_top": [
+        "docs/tech knowledge/ab_test_checks.md > Intention-to-treat (按分配分析)",
+        "docs/tech knowledge/variance_reduction.md > Why reduce variance (方差缩减)",
+        "docs/tech knowledge/experiment_design.md > Treatment and control (Treatment／Control)"
+      ],
+      "hybrid_k1.0_recall5": 1.0,
+      "hybrid_k1.0_mrr5": 1.0,
+      "hybrid_k1.0_top": [
+        "docs/tech knowledge/ab_test_checks.md > Intention-to-treat (按分配分析)",
+        "docs/tech knowledge/variance_reduction.md > Why reduce variance (方差缩减)",
+        "docs/tech knowledge/experiment_design.md > Treatment and control (Treatment／Control)"
+      ],
+      "hybrid_k0.25_recall5": 1.0,
+      "hybrid_k0.25_mrr5": 1.0,
+      "hybrid_k0.25_top": [
+        "docs/tech knowledge/ab_test_checks.md > Intention-to-treat (按分配分析)",
+        "docs/tech knowledge/variance_reduction.md > Why reduce variance (方差缩减)",
+        "docs/tech knowledge/experiment_design.md > Treatment and control (Treatment／Control)"
+      ]
+    },
+    {
+      "id": "i04en",
+      "subset": "ids",
+      "split": "heldout",
+      "language": "en",
+      "relevant": 1,
+      "tfidf_recall5": 1.0,
+      "tfidf_mrr5": 1.0,
+      "tfidf_top": [
+        "docs/tech knowledge/ab_test_checks.md > Minimum detectable effect (MDE, 最小可检测效应)",
+        "docs/tech knowledge/statistical_inference.md > Percentage points vs relative change (百分点与相对变化)",
+        "docs/tech knowledge/ab_test_checks.md > Sample size per arm (样本量)"
+      ],
+      "vector_recall5": 1.0,
+      "vector_mrr5": 1.0,
+      "vector_top": [
+        "docs/tech knowledge/ab_test_checks.md > A/B test checks > Minimum detectable effect (MDE, 最小可检测效应)",
+        "docs/tech knowledge/statistical_inference.md > Statistical inference for experiments > Percentage points vs relative change (百分点与相对变化)",
+        "docs/tech knowledge/evaluation_metrics.md > Evaluation metrics for uplift > PEHE"
+      ],
+      "hybrid_recall5": 1.0,
+      "hybrid_mrr5": 1.0,
+      "hybrid_top": [
+        "docs/tech knowledge/ab_test_checks.md > Minimum detectable effect (MDE, 最小可检测效应)",
+        "docs/tech knowledge/statistical_inference.md > Percentage points vs relative change (百分点与相对变化)",
+        "docs/tech knowledge/evaluation_metrics.md > Evaluation metrics for uplift > PEHE"
+      ],
+      "hybrid_k1.0_recall5": 1.0,
+      "hybrid_k1.0_mrr5": 1.0,
+      "hybrid_k1.0_top": [
+        "docs/tech knowledge/ab_test_checks.md > Minimum detectable effect (MDE, 最小可检测效应)",
+        "docs/tech knowledge/statistical_inference.md > Percentage points vs relative change (百分点与相对变化)",
+        "docs/tech knowledge/ab_test_checks.md > Sample size per arm (样本量)"
+      ],
+      "hybrid_k0.25_recall5": 1.0,
+      "hybrid_k0.25_mrr5": 1.0,
+      "hybrid_k0.25_top": [
+        "docs/tech knowledge/ab_test_checks.md > Minimum detectable effect (MDE, 最小可检测效应)",
+        "docs/tech knowledge/statistical_inference.md > Percentage points vs relative change (百分点与相对变化)",
+        "docs/tech knowledge/evaluation_metrics.md > Evaluation metrics for uplift > PEHE"
+      ]
+    }
+  ]
+}

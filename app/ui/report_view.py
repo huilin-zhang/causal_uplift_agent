@@ -19,6 +19,7 @@ import streamlit as st
 
 from app.agents.record import data_folder, verify
 from app.agents.report import STAGE_FILES, stage_file
+from app.agents.report_bundles import BUNDLES, members, zip_bytes
 from app.agents.report_charts import is_faceted
 from app.agents.report_format import Block, parse, slug, unesc
 
@@ -71,7 +72,12 @@ class View:
     def download(self, label: str, target: str) -> None:
         """A download of a file of this release: a results file, or a data file by its relative link."""
         path = PurePosixPath(target)
-        if len(path.parts) == 1 and path.name in self.manifest["artifacts"]:
+        if len(path.parts) == 1 and path.name in BUNDLES:
+            self.bundle(label, path.name)
+            return
+        if target == "manifest.json":  # it cannot list its own hash; verify() checks the release identity
+            name, base = target, self.folder
+        elif len(path.parts) == 1 and path.name in self.manifest["artifacts"]:
             name, base = path.name, self.folder
         elif path.parts[:3] == ("..", "..", "data") and len(path.parts) == 5 and path.parts[3] == self.folder.name \
                 and path.name in self.manifest.get("data", {}):
@@ -81,11 +87,26 @@ class View:
             return
 
         def content(name=name, base=base) -> bytes:
-            verify(self.folder, (name,))
+            verify(self.folder, () if name == "manifest.json" else (name,))
             return (base / name).read_bytes()
 
         # Deferred data: the file is read and checked only when the button is clicked.
         st.download_button(label, content, file_name=name, key=self.key("download"), on_click="ignore")
+
+    def bundle(self, label: str, bundle: str) -> None:
+        """A zip of a group of release files (app/agents/report_bundles.py), built and checked when clicked."""
+        names = members(bundle, self.manifest["artifacts"], self.manifest.get("data", {}))
+        if not names:
+            st.caption(f"{label} (no files in this release)")
+            return
+        base = self.folder if BUNDLES[bundle][0] == "artifacts" else data_folder(self.folder)
+
+        def content(names=tuple(names), base=base) -> bytes:
+            verify(self.folder, names)
+            return zip_bytes([(name, (base / name).read_bytes()) for name in names])
+
+        st.download_button(label, content, file_name=bundle, mime="application/zip", key=self.key("download"),
+                           on_click="ignore")
 
     def table(self, rows: list[list[str]]) -> None:
         """A table. One with **bold** cells (such as a CI that excludes 0) is drawn static, so the bold shows."""

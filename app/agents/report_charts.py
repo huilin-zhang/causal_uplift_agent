@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 
 import altair as alt
 import pandas as pd
@@ -57,7 +58,12 @@ def svg_bytes(spec: bytes) -> bytes:
     data = json.loads(spec)
     if not is_faceted(data) and "width" not in data:
         data["width"] = SVG_WIDTH
-    return vl_convert.vegalite_to_svg(data, vl_version=VEGA_LITE).encode("utf-8")
+    svg = vl_convert.vegalite_to_svg(data, vl_version=VEGA_LITE)
+    # Vega numbers clip paths with a counter that runs on within a process (clip1, clip41, ...): renumber them in
+    # order of appearance so the same spec always gives the same bytes.
+    ids: dict[str, str] = {}
+    pattern = re.compile(r"\bclip\d+\b")
+    return pattern.sub(lambda m: ids.setdefault(m.group(0), f"clip{len(ids) + 1}"), svg).encode("utf-8")
 
 
 # Chart builders (moved from app/ui/stages.py) ------------------------------------------------------

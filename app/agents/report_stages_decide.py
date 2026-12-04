@@ -1,189 +1,369 @@
-"""Report · stage reports 9 and 10: Monitor and Record (8: report_stages_online.py; 6, 7: report_stages_policy.py).
+"""Report · stage 10, Record: what a later round needs to trace this one back (9: report_stages_monitor.py).
 
-Same rule as report_stages.py: every section of the web app's stage page, in the same order.
+Layout (work/web_report_markdown_20261128/run003/10_record.md): a decision box, then two tabs. "1 Stage summary"
+gives 2 to 5 bullets per stage from that stage's values in round.json (stages 8 and 9 reuse the bullets of
+their own review boxes). "2 Round record" holds the round's identity, dates, versions, key settings and the
+files to download, including five zips of grouped files (app/agents/report_bundles.py).
 """
 
 from __future__ import annotations
 
-import altair as alt
+import re
+
 import pandas as pd
 
-from app.agents.report import RECORD_STEM
-from app.agents.report_charts import BLUE, band_chart, finish, trend
-from app.agents.report_fmt import ci, label, money, pct, pp
-from app.agents.report_format import Doc
-from app.agents.report_stages import Context, gates
+from app.agents import report_stages_monitor as monitor_page
+from app.agents import report_stages_online as online_page
+from app.agents.estimate_baseline import MODELS as MODEL_NAMES
+from app.agents.report_bundles import BUNDLES, members
+from app.agents.report_fmt import label, pct
+from app.agents.report_format import Doc, data_link, esc, stage_link
+from app.agents.report_stages import Context
+from app.agents.report_stages_online import interval, signed
+from app.agents.report_stages_policy import SCENARIOS, recommendation_reason
 
-# Stage 10 · Record ------------------------------------------------------------------------------
 
-SELF_HASH_NOTE = (f"This list leaves out the files of this Record report ({RECORD_STEM}.*) and manifest.json: a file "
-                  "cannot hold its own hash. manifest.json hashes all of them.")
+def _time(text: str | None) -> str:
+    return pd.Timestamp(text).strftime("%Y-%m-%d %H:%M") if text else "—"
+
+
+def _day(text: str | None) -> str:
+    return text[:10] if text else "—"
+
+
+def _gates_met(record: dict) -> tuple[int, int]:
+    rows = record.get("promotion_gates") or []
+    return sum(r["passed"] for r in rows), len(rows)
 
 
 def record_stage(doc: Doc, ctx: Context) -> None:
-    fields = ctx.fields
-    doc.text("Every file of the round is hashed into manifest.json, so the evidence can be checked and the release "
-             "can be rolled back to its parent.")
-    mlflow = fields.get("mlflow")
-    doc.table([{"Reference": "Round", "Value": fields["round_id"]}, {"Reference": "Release", "Value": fields["release_id"]},
-               {"Reference": "Parent / rollback",
-                "Value": f"{fields['parent_release'] or 'none'} / {fields['rollback_release'] or 'none'}"},
-               {"Reference": "Plan", "Value": f"{fields['plan_reference']} ({fields['plan_version']})"},
-               {"Reference": "Feature contract", "Value": fields["feature_version"]},
-               {"Reference": "Estimator", "Value": label(fields["estimator"]) if fields["estimator"] else "—"},
-               {"Reference": "MLflow model", "Value": f"{mlflow['model_name']} v{mlflow['version']}"
-                if mlflow and "version" in mlflow else "Not registered"},
-               {"Reference": "Optimizer", "Value": fields["optimizer"]},
-               {"Reference": "Decision / gates passed", "Value": f"{fields['decision']} / {fields['gates_passed']}"},
-               {"Reference": "Results folder", "Value": ctx.shown("results")},
-               {"Reference": "Data folder", "Value": ctx.shown("data")}])
-    doc.section("Stored files", "Data and evidence for this round. " + SELF_HASH_NOTE)
-    doc.table([{"File": row["file"], "Kind": row["kind"], "Size (KB)": f"{row['size'] / 1024:.1f}",
-                "SHA-256": row["sha"][:16] + "…"} for row in ctx.stored], "stored_files")
-    if "refreshed_snapshot" in ctx.record["stages"].get("Record", {}):
-        doc.section("Refreshed user snapshot", "The ETL step rebuilds the snapshot after the policy test, "
-                    "with each user's coupon exposure history, for the next round.")
-        refresh(doc, ctx)
+    record, fields = ctx.record, ctx.fields
+    met, total = _gates_met(record)
+    kind = "simulated round, never promoted to serving" if record["simulation"] else "observed round"
+    doc.box(f"Round decision · {record['decision'].capitalize()} ({kind})",
+            esc(f"Round `{fields['round_id']}` · release {fields['release_id']} · read {_day(record['read_at'])}."
+                + (f" Promotion gate: {met} of {total} conditions met." if total else "")))
+    doc.tab("1 Stage summary")
+    stage_summary(doc, ctx)
+    doc.tab("2 Round record")
+    round_record(doc, ctx)
 
 
-def refresh(doc: Doc, ctx: Context) -> None:
-    data = ctx.record["stages"]["Record"]["refreshed_snapshot"]
-    doc.metrics([("Users in new snapshot", f"{data['rows']:,}"), ("Kept from policy test", f"{data.get('retained', 0):,}"),
-                 ("Entering", f"{data.get('entering', 0):,}"), ("Leaving", f"{data.get('leaving', 0):,}")])
-    history, shift = data.get("treatment_history"), data.get("shift_vs_training")
-    doc.table([{"Check": "Cohort transition", "Result": f"{data.get('retained', 0):,} stay, {data.get('leaving', 0):,} "
-                f"leave, {data.get('entering', 0):,} enter", "Follow-up": "Compare newcomers with the training population."},
-               {"Check": "Treatment history", "Result": f"{pct(history['any_prior_delivery'])} had a delivered coupon; "
-                f"{pct(history['delivered_last_7_days'])} in the last 7 days" if history else "—",
-                "Follow-up": "Exposure count and days since delivery enter the snapshot for the next round."},
-               {"Check": "Outcome maturity",
-                "Result": f"Policy test read at {data.get('previous_read', '')[:16]} with both windows mature",
-                "Follow-up": "Link the mature readout; newer cohorts stay pending."},
-               {"Check": "Shift against training", "Result": f"{pct(shift['outside_share'], 2)} outside support, max PSI "
-                f"{shift['max_psi']:.3f}" if shift else "—", "Follow-up": "Fallback to control for unsupported users."},
-               {"Check": "Versions", "Result": f"New snapshot at {data['cutoff'][:16]} with {data['feature_version']}",
-                "Follow-up": "New data reference, same feature definitions."}])
-    if history:
-        doc.section("Prior coupon deliveries")
-        counts = pd.DataFrame({"Deliveries": list(history["prior_delivery_counts"]),
-                               "Users": list(history["prior_delivery_counts"].values())})
-        doc.figure("prior_deliveries", finish(alt.Chart(counts).mark_bar(color=BLUE).encode(
-            x=alt.X("Deliveries:N"), y="Users:Q"), 180), "Users by number of prior coupon deliveries",
-                   f"Users in the new snapshot by number of prior coupon deliveries; "
-                   f"{pct(history['any_prior_delivery'])} had at least one.")
-    if data.get("summary"):
-        doc.section("Summary statistics of the new snapshot")
-        doc.table([{k: (f"{v:.4g}" if isinstance(v, float) else v) for k, v in row.items()} for row in data["summary"]],
-                  "refreshed_summary")
+# Tab 1 · Stage summary --------------------------------------------------------------------------
+
+def _review_bullets(builder, ctx: Context) -> list[str]:
+    """The bullets of a stage's own review box, written by its builder into a scratch page."""
+    scratch = Doc("scratch")
+    builder(scratch, ctx)
+    box = next((b for b in scratch.blocks if b.startswith("> [!")), "")
+    return [line[4:] for line in box.split("\n") if line.startswith("> - ")]
 
 
-# Stage 9 · Monitor ----------------------------------------------------------------------------
+def _etl(ctx: Context) -> list[str]:
+    stage = ctx.record["stages"]["ETL"]
+    snaps, contract = stage["snapshots"], stage["contracts"]["first"]
+    source = "the simulator" if stage.get("source") == "simulated" else "the warehouse"
+    out = [f"Built two user snapshots from {source}: {snaps['first']['rows']:,} users for the first experiment and "
+           f"{snaps['online']['rows']:,} for the policy test."]
+    flow = ctx.record["stages"].get("Treatment", {}).get("snapshot", {}).get("cohort_flow")
+    if flow:
+        excluded = sum(flow["excluded"].values())
+        out.append(f"{flow['screened']:,} users screened, {excluded:,} excluded ("
+                   + ", ".join(k[0].lower() + k[1:] for k in flow["excluded"]) + ").")
+    out.append(f"Point-in-time contract {'passed' if contract['status'] == 'pass' else 'failed'}: "
+               f"{contract['duplicate_users']} duplicate keys, {contract['late_or_invalid_feature_rows']} late feature "
+               f"rows; feature version {contract['feature_version']}.")
+    return out
 
-def monitoring(doc: Doc, ctx: Context) -> None:
-    data = ctx.record["monitoring"]
-    weekly = data.get("weekly")
-    doc.verdict(data["status"] == "pass" and not (weekly or {}).get("alerts"),
-                f"Monitoring · {data['status']}", f"Owner: {data['owner']}. Refreshed snapshot: "
-                f"{pct(data['outside_share'], 2)} outside training support. " +
-                ("Weekly alerts: none." if weekly and not weekly["alerts"] else ""))
-    if not weekly:
-        psi = pd.DataFrame({"Feature": list(data["feature_psi"]), "PSI": list(data["feature_psi"].values())})
-        chart = alt.Chart(psi).mark_bar(color=BLUE).encode(x=alt.X("Feature:N", sort="-y"), y="PSI:Q")
-        doc.figure("feature_psi", finish(chart, 240), "Feature PSI of the refreshed snapshot",
-                   "Population stability index of each feature in the refreshed snapshot against training.")
-        doc.tab("Promotion gate")
-        gates(doc, ctx.record)
-        return
-    thresholds, weeks = weekly["thresholds"], weekly["weeks"]
-    doc.text(f"{len(weeks)} simulated production weeks with the {weekly['serving_policy'].lower()} policy serving, "
-             f"a {pct(thresholds['holdout_share'], 0)} holdout and exploration traffic. {weekly['note']} Read at "
-             f"{weekly['read_at'][:10]}.")
 
-    doc.tab("Data")
-    doc.caption("Have inputs shifted? Are outcomes mature enough to read?")
-    rows = [{"week": w["week"], "Series": "Outside support", "value": w["data"]["outside_share"]} for w in weeks]
-    rows += [{"week": w["week"], "Series": "Max PSI", "value": w["data"]["max_psi"]} for w in weeks]
-    doc.figure("data_trend", trend(rows, "Share / PSI", [thresholds["max_ood"], thresholds["max_psi"]]),
-               "Weekly outside-support share and max PSI",
-               f"Weekly share of users outside training support and the largest feature PSI; dashed lines are the "
-               f"thresholds {thresholds['max_ood']} and {thresholds['max_psi']}.")
-    doc.table([{"Week": w["week"], "Cohort cutoff": w["cutoff"][:10], "Primary read": (w.get("primary_read_at") or "")[:10],
-                "Long-window read": (w.get("long_read_at") or "pending")[:10], "Users": w["users"],
-                "Outside support": pct(w["data"]["outside_share"], 2),
-                "Max PSI": f"{w['data']['max_psi']:.4f} ({w['data']['top_psi_feature']})",
-                "Primary labels mature": pct(w["data"]["primary_mature"], 0),
-                "Long-window labels mature": pct(w["data"]["long_mature"], 0)} for w in weeks], "weeks_data")
+def _treatment(ctx: Context) -> list[str]:
+    stage, actions = ctx.record["stages"]["Treatment"], ctx.record["actions"]
+    table = stage["arm_table"]
+    holdout = next((r for r in table if r["group"] < 0), None)
+    arms = [r for r in table if r["group"] >= 0]
+    out = [f"{sum(r['assigned'] for r in table):,} users randomized on {_day(stage['assigned_time'])}: "
+           + (f"{holdout['planned_share']:.0%} long-term holdout, then " if holdout else "")
+           + f"{len(arms)} equal arms ({', '.join(a.lower() if i == 0 else a for i, a in enumerate(actions))})."]
+    out.append("Primary outcome rate: " + ", ".join(f"{r['action'].lower() if r['group'] == 0 else r['action']} "
+                                                    f"{pct(r['rate'], 2)}" for r in arms) + ".")
+    comps = ctx.record.get("treatment", {}).get("comparisons", {})
+    if comps:
+        out.append("Adjusted lift vs no coupon: " + "; ".join(
+            f"{actions[int(a)].split(' ')[0]} {interval(c['primary_cuped'], unit='pp')}" for a, c in comps.items()) + ".")
+        worst = min(comps.items(), key=lambda kv: kv[1]["profit"]["effect"])
+        profit = worst[1]["profit"]
+        out.append(f"Net contribution against no coupon is lowest for the {actions[int(worst[0])]}: "
+                   f"{interval(profit, 1, 2, '$/user')}.")
+    return out
 
-    doc.tab("Treatment")
-    doc.caption("Does the treatment rate match expectations? Do holdout and exploration keep their shares and support?")
-    rows = [{"week": w["week"], "Series": s, "value": v} for w in weeks for s, v in (
-        ("Treated share (serving)", w["treatment"]["treated_share_serving"]),
-        ("Holdout share", w["treatment"]["holdout_share"]), ("Exploration share", w["treatment"]["exploration_share"]))]
-    doc.figure("treatment_trend", trend(rows, "Share of users", [thresholds["holdout_share"]]),
-               "Weekly treated, holdout and exploration shares",
-               f"Weekly treated, holdout and exploration shares; the dashed line is the planned holdout share "
-               f"{pct(thresholds['holdout_share'], 0)}.")
-    doc.table([{"Week": w["week"], **{k: pct(v) for k, v in w["treatment"]["serving_action_mix"].items()},
-                "Smallest exploration arm": pct(w["treatment"]["exploration_min_action_share"]),
-                "Delivery failure": pct(w["treatment"]["delivery_failure"], 2),
-                "Budget used": pct(w["treatment"]["budget_utilization"])} for w in weeks], "weeks_treatment")
 
-    doc.tab("Effect")
-    doc.caption("Has measured uplift or predicted effect changed? Measured lift compares serving users with the holdout.")
-    rows = [{"week": w["week"], **w["effect"]["lift_vs_holdout"], "estimate": w["effect"]["lift_vs_holdout"]["effect"],
-             "Series": "Weekly lift vs holdout (95%)"} for w in weeks if w["effect"]["lift_vs_holdout"]]
-    rows += [{"week": w["week"], **w["effect"]["cumulative_lift"], "estimate": w["effect"]["cumulative_lift"]["effect"],
-              "Series": f"Cumulative lift ({weekly.get('cumulative_confidence', 0.95):.1%})"}
-             for w in weeks if w["effect"].get("cumulative_lift")]
-    rows += [{"week": w["week"], "estimate": w["effect"]["predicted_effect_treated"] * w["treatment"]["treated_share_serving"],
-              "lower": None, "upper": None, "Series": "Predicted lift (model)"} for w in weeks
-             if w["effect"]["predicted_effect_treated"] is not None]
-    doc.figure("effect_trend", band_chart(rows, "week", "Primary-outcome lift", rule=-thresholds["harm_margin"],
-                                          x_format="d", y_format="%"),
-               "Weekly and cumulative lift against the holdout",
-               f"Dashed line: harm margin −{thresholds['harm_margin'] * 100:.1f} pp. The rollback rule reads the "
-               "cumulative interval, adjusted for the planned number of weekly looks. Predicted lift = mean "
-               "predicted effect of treated users × treated share.")
-    segments = sorted({k for w in weeks for k in w["effect"]["segments"]})
-    doc.table([{"Segment": s, **{f"Week {w['week']}": f"{pp(w['effect']['segments'][s]['observed_lift']['effect'], 1)} "
-                                                      f"(pred {pp(w['effect']['segments'][s]['predicted_effect_treated'], 1)})"
-                                   for w in weeks if s in w["effect"]["segments"] and w["effect"]["segments"][s]["observed_lift"]}}
-               for s in segments], "weeks_segments")
-    doc.caption("Cells: measured lift vs holdout (predicted effect among treated users). Segment holdouts are small.")
+def _diagnose(ctx: Context) -> list[str]:
+    stage = ctx.record["stages"]["Data diagnose"]
+    review = stage["review"]
+    passed = sum(c.get("passed", c.get("status") == "pass") for c in review["checks"])
+    out = [f"{passed} of {len(review['checks'])} checks pass; "
+           + ("proceed to estimation." if review["verdict"] == "proceed" else f"verdict: {review['verdict']}.")]
+    smd = max(abs(v) for comp in stage["balance_smd"].values() for v in comp.values() if isinstance(v, (int, float)))
+    mature = 1 - stage["pending_primary"] / max(1, sum(stage["allocation"]["counts"].values()))
+    out.append(f"Sample ratio p = {stage['allocation']['srm_p']:.3f}; largest pre-treatment |SMD| = {smd:.3f}; "
+               f"{mature:.0%} of primary outcomes mature at the read.")
+    return out
 
-    doc.tab("Policy")
-    doc.caption("Has cost per extra outcome risen? Has a long-term guardrail been reached?")
-    rows = [{"week": w["week"], "Series": "Net contribution vs holdout ($/user)",
-             "estimate": w["effect"]["profit_vs_holdout"]["effect"], "lower": w["effect"]["profit_vs_holdout"]["lower"],
-             "upper": w["effect"]["profit_vs_holdout"]["upper"]} for w in weeks if w["effect"]["profit_vs_holdout"]]
-    rows += [{"week": w["week"], "Series": "Long-window outcome vs holdout", "estimate": w["policy"]["long_vs_holdout"]["effect"],
-              "lower": w["policy"]["long_vs_holdout"]["lower"], "upper": w["policy"]["long_vs_holdout"]["upper"]}
-             for w in weeks if w["policy"]["long_vs_holdout"]]
-    doc.figure("policy_trend", band_chart(rows, "week", "Difference vs holdout", rule=0.0, x_format="d"),
-               "Weekly net contribution and long-window outcome against the holdout",
-               "Weekly net contribution per user and long-window outcome of serving users against the holdout, "
-               "with 95% intervals.")
-    doc.table([{"Week": w["week"], "Coupon cost per user": money(w["policy"]["cost_per_user"], 3),
-                "Cost per extra primary outcome": money(w["policy"]["cost_per_incremental_orderer"]),
-                "Long-window outcome vs holdout": ci(w["policy"]["long_vs_holdout"], 1, 3, "")
-                if w["policy"]["long_vs_holdout"] else "Pending",
-                "Cumulative long-window outcome (adjusted)": ci(w["policy"].get("cumulative_long"), 1, 3, "")
-                if w["policy"].get("cumulative_long") else "Pending"} for w in weeks], "weeks_policy")
 
-    doc.tab("Alert log")
-    alerts = weekly["alerts"] + data.get("alerts", [])
-    if alerts:
-        doc.table(alerts, "alerts")
-    else:
-        doc.note("No monitor crossed its threshold.", "SUCCESS")
-    doc.table([{"Monitor": "Outside support", "Threshold": pct(thresholds["max_ood"], 0), "Action": "Fall back to control"},
-               {"Monitor": "Feature PSI", "Threshold": thresholds["max_psi"], "Action": "Investigate drift"},
-               {"Monitor": "Holdout share", "Threshold": f"{pct(thresholds['holdout_share'], 0)} ± 1 pp",
-                "Action": "Check assignment"},
-               {"Monitor": "Cumulative lift vs holdout",
-                "Threshold": f"adjusted upper bound < −{thresholds['harm_margin'] * 100:.1f} pp", "Action": "Pause ramp, roll back"},
-               {"Monitor": "Cumulative long-window outcome", "Threshold": f"adjusted upper bound < −{thresholds['long_margin']}",
-                "Action": "Review guardrail"}])
+def _estimate(ctx: Context) -> list[str]:
+    stage = ctx.record["stages"]["Estimate"]
+    base = stage["prediction_baseline"]
+    test = next(m for m in base["metrics"] if m["model"] == base["selected"] and m["split"] == "test")
+    top = base["top"]
+    out = [f"Baseline (no-coupon) model: {MODEL_NAMES.get(base['selected'], base['selected'])}, test ROC AUC {test['auc']:.3f}. "
+           f"Its top {top['share']:.0%} retain at {pct(top['observed'])} against {pct(top['rest_observed'])} for the "
+           "rest."]
+    models = stage["uplift_models"]
+    names = [label(c["model"]) for c in models["candidates"]]
+    close = [label(c["model"]) for c in models["candidates"] if c["validation"]["within_one_se"]]
+    out.append(f"{len(names)} uplift models were fit ({', '.join(names)}). "
+               + (f"{len(close)} of them are within one standard error of the lowest validation DR loss, so "
+                  "validation data cannot tell those apart." if len(close) > 1 else
+                  "One model has a clearly lower validation DR loss."))
+    out.append(f"Model with the lowest validation DR loss: **{label(models['selected'])}**. Stage 7 picks the model "
+               "the policy uses.")
+    return out
 
-    doc.tab("Promotion gate")
-    gates(doc, ctx.record)
+
+def _evaluate(ctx: Context) -> list[str]:
+    ev = ctx.record["evaluation"]
+    models = {k: v for k, v in ev["models"].items() if v.get("qini_ci")}
+    zero = [k for k, v in models.items() if v["qini_ci"]["lower"] <= 0 <= v["qini_ci"]["upper"]]
+    out = [f"On {ev['test_rows']:,} held-out test users, "
+           + ("no model ranks users by coupon effect better than chance: every Qini interval contains 0."
+              if len(zero) == len(models) else
+              f"{len(models) - len(zero)} of {len(models)} models rank users better than chance (Qini interval above 0).")]
+    blp = [v["blp"] for v in ev["models"].values() if v.get("blp")]
+    if blp:
+        right = sum(b["lower"] <= 1 <= b["upper"] and b["lower"] > 0 for b in blp)
+        out.append(f"BLP slopes run from {signed(min(b['slope'] for b in blp))} to "
+                   f"{signed(max(b['slope'] for b in blp))} (1 = right size, 0 = no signal). "
+                   + (f"{right} of {len(blp)} models have a slope interval that contains 1 and excludes 0."
+                      if right else "No model's slope interval contains 1 and excludes 0, so the predicted effect "
+                                    "sizes are not reliable."))
+    return out
+
+
+def _policy(ctx: Context) -> list[str]:
+    stage, actions = ctx.record["stages"]["Policy"], ctx.record["actions"]
+    out = ["Compared three policy kinds: fixed coverage (top k%), threshold on predicted effect, and best action by "
+           "net value score."]
+    model = ctx.record.get("candidate_policy", {}).get("model") or stage.get("selected")
+    coverage = stage["fixed_coverage"].get(model)
+    if coverage:
+        out.append(f"Best coverage k* for {label(model)}: " + ", ".join(
+            f"{actions[int(a)]} {v['best_coverage']:.0%}" for a, v in coverage.items()) + ".")
+    check = stage.get("calibration_check")
+    if check:
+        out.append(f"Calibration check: {check['passed']} of {len(check['rows'])} model and coupon pairs pass "
+                   f"({check['status'].lower()}).")
+    return out
+
+
+def _budget(ctx: Context) -> list[str]:
+    stage = ctx.record["stages"]["Budget optimize"]
+    scenario, model = stage["recommended"], stage["chosen"][stage["recommended"]]
+    item = stage["models"][model][scenario]
+    seen = item["observed"]
+    out = [f"Recommended strategy: **{dict(SCENARIOS)[scenario]}** with model **{label(model)}**, greedy allocation: "
+           + (f"{item['test_plan']['users_with_coupon']:,} of {item['test_plan']['eligible']:,} held-out test users "
+              "get a coupon." if "test_plan" in item else f"{item['users_with_coupon']:,} of {stage['users']:,} users "
+              "get a coupon.")]
+    out.append(f"Offline estimate against no coupon: {interval(seen['net_value'], 1, 3, '$/user')}"
+               + (f"; net iROI {interval(seen['net_iroi'], 1, 2)}" if seen.get("net_iroi") else "") + ".")
+    if stage.get("intervals_overlap"):
+        out.append("Why: " + recommendation_reason(stage) + ".")
+    return out
+
+
+def _online(ctx: Context) -> list[str]:
+    online = ctx.record["online"]
+    design, shares = online.get("design", {}), online.get("planned_shares", {})
+    out = [f"{design.get('users', 0):,} users from {_day(design.get('assigned_time'))}: "
+           + ", ".join(f"{name.lower().replace('long-term ', '')} {shares[name]:.1%}".replace(".0%", "%")
+                       for name in ("Candidate", "Incumbent", "Long-term holdout", "Exploration") if name in shares)
+           + "."]
+    out += _review_bullets(online_page.review, ctx)[1:4]
+    out.append(f"Decision: **{online['decision'].capitalize()}**.")
+    return out
+
+
+def _monitor(ctx: Context) -> list[str]:
+    if not ctx.record.get("monitoring", {}).get("checks"):
+        return []
+    met, total = _gates_met(ctx.record)
+    bullets = [re.sub(r"\*\*(.+?)\*\* ?", "", b, count=1) if b.startswith("**To watch") else b
+               for b in _review_bullets(monitor_page.review, ctx)]
+    out = bullets[:4]
+    if total:
+        out.append(f"Promotion gate: {total - met} of {total} conditions not met.")
+    return out
+
+
+STAGES = ((1, "ETL", _etl), (2, "Treatment", _treatment), (3, "Data diagnose", _diagnose), (4, "Estimate", _estimate),
+          (5, "Evaluate", _evaluate), (6, "Policy", _policy), (7, "Budget optimize", _budget),
+          (8, "Online test", _online), (9, "Monitor", _monitor))
+
+
+def stage_summary(doc: Doc, ctx: Context) -> None:
+    for number, name, bullets in STAGES:
+        doc.section(f"{number} · {name}")
+        try:
+            lines = bullets(ctx)
+        except (KeyError, TypeError, ValueError, IndexError, StopIteration, AttributeError):
+            lines = []
+        if lines:
+            doc.text("\n".join(f"- {line}" for line in lines))
+        else:
+            doc.text(f"No summary for this round. See [stage {number}]({stage_link(number)}).")
+
+
+# Tab 2 · Round record ---------------------------------------------------------------------------
+
+DESCRIPTIONS = {
+    "report.md": "Round report: decision, stage results, promotion gate",
+    "round.json": "Every value the stage pages show",
+    "manifest.json": "IDs, versions and the SHA-256 hash of every file",
+    "plan.yaml": "Experiment plan used for this round",
+    "spec.json": "Resolved settings: arms, outcomes, features, seed",
+    "runtime.json": "Python and package versions, code hashes",
+    "model.joblib": "Every fitted model of the round (the policy uses one of them)",
+    "candidate_policy.json": "The frozen candidate policy: model, strategy, coverage cap, budget",
+    "heldout_policy_actions.parquet": "Candidate and incumbent action per held-out user",
+}
+BUNDLE_TEXT = {
+    "stage_reports.zip": lambda n: f"{n[0]} … {n[-1]}",
+    "first_experiment_data.zip": lambda n: ", ".join(_short(x, "first_") for x in n),
+    "model_splits.zip": lambda n: ", ".join(x.removesuffix(".parquet") for x in n),
+    "policy_test_data.zip": lambda n: ", ".join(_short(x, "online_") for x in n),
+    "monitoring_weeks.zip": lambda n: _weeks(n),
+}
+
+
+def _short(name: str, prefix: str) -> str:
+    return name.removesuffix(".parquet").removeprefix(prefix).replace("_", " ")
+
+
+def _weeks(names: list[str]) -> str:
+    weeks = sorted({int(re.match(r"week(\d+)_", n).group(1)) for n in names})
+    per = len(names) // max(1, len(weeks))
+    return f"week{weeks[0]} … week{weeks[-1]}: the same {per} tables per week"
+
+
+def round_record(doc: Doc, ctx: Context) -> None:
+    record, fields, spec = ctx.record, ctx.fields, ctx.spec
+    doc.text("What a later round needs to trace this one back: which round it was, when it ran, which model, data and "
+             "code produced the decision, and where the files are. When a later round changes the model or the data, "
+             "compare its record with this one.")
+    doc.section("Round identity")
+    question = spec.get("summary", {}).get("question", "")
+    doc.table([{"Item": k, "Value": v} for k, v in (
+        ("Experiment", f"{fields['experiment_id']}" + (f": {question}" if question else "")),
+        ("Round ID", fields["round_id"]), ("Release ID", fields["release_id"]),
+        ("Parent release / rollback release", f"{fields['parent_release'] or 'none'} / {fields['rollback_release'] or 'none'}"),
+        ("Data type", "Simulated users (" + spec.get("adapter", "").rsplit(":", 1)[-1] + ")" if record["simulation"]
+         else "Observed users"),
+        ("Random seed", spec.get("seed", "—")), ("Decision", record["decision"].capitalize()),
+        ("Release gates passed", "Yes" if fields["gates_passed"] else "No"))])
+    dates(doc, ctx)
+    versions(doc, ctx)
+    settings(doc, ctx)
+    files(doc, ctx)
+
+
+def dates(doc: Doc, ctx: Context) -> None:
+    record = ctx.record
+    treatment = record["stages"].get("Treatment", {})
+    start = treatment.get("assigned_time")
+    rows = []
+    if start:
+        t0 = pd.Timestamp(start)
+        rows.append(("First experiment: campaign",
+                     f"{t0:%Y-%m-%d %H:%M} to {t0 + pd.Timedelta(hours=treatment['campaign_window_h']):%Y-%m-%d %H:%M}"))
+        mature = t0 + pd.Timedelta(hours=treatment["primary_window_h"] + treatment["label_lag_h"])
+        rows.append(("First experiment: outcomes mature", f"{mature:%Y-%m-%d %H:%M}"))
+    design = record.get("online", {}).get("design", {})
+    if design:
+        rows += [("Policy test: assigned", _time(design.get("assigned_time"))),
+                 ("Policy test: early read", _time(design.get("early_read"))),
+                 ("Policy test: final read", _time(design.get("final_read")))]
+    snapshot = record["stages"].get("Record", {}).get("refreshed_snapshot")
+    if snapshot:
+        rows.append(("Refreshed snapshot for the next round", _time(snapshot["cutoff"])))
+    checks = record.get("monitoring", {}).get("checks")
+    if checks:
+        cut = checks["cutoffs"]
+        rows.append(("Monitoring weeks", f"{_day(cut[str(checks['weeks'][0])])} to {_day(cut[str(checks['weeks'][-1])])} "
+                                         f"({len(checks['weeks'])} weeks)"))
+    doc.section("Dates (UTC)")
+    doc.table([{"Event": k, "Date": v} for k, v in rows])
+
+
+def versions(doc: Doc, ctx: Context) -> None:
+    record, fields = ctx.record, ctx.fields
+    candidate = record.get("candidate_policy", {})
+    version = (record.get("online", {}).get("model_version")
+               or (record.get("monitoring", {}).get("weekly") or {}).get("model_version"))
+    model = fields.get("policy_model") or fields.get("estimator")
+    mlflow = fields.get("mlflow") or {}
+    registered = (f"{mlflow['model_name']} version {mlflow['version']}" if mlflow.get("version") else
+                  f"Not registered ({mlflow['error']})" if mlflow.get("error") else "Not registered (round not logged)")
+    strategy = ("full budget" if candidate.get("strategy") == "full" else
+                f"top-k, coverage cap {candidate['cap_share']:.1%}" if candidate else "—")
+    doc.section("Versions")
+    doc.table([{"Item": k, "Version": v} for k, v in (
+        ("Experiment plan", f"{fields['plan_reference']}, {fields['plan_version']}"),
+        ("Outcome definition", fields.get("outcome_version") or fields["plan_version"]),
+        ("Feature contract", fields["feature_version"]),
+        ("Policy model (stage 7)", f"{label(model)}" + (f", `{version}`" if version else "") if model else "—"),
+        ("Policy strategy (stage 7)", strategy),
+        ("MLflow registered model", registered),
+        ("Budget optimizer", "Greedy, value per reserved cost" if "greedy" in fields["optimizer"] else fields["optimizer"]),
+        ("Report format", fields["report_format"]),
+        ("Python and packages", "runtime.json"))])
+
+
+def settings(doc: Doc, ctx: Context) -> None:
+    spec = ctx.spec
+    online = ctx.record.get("online", {}).get("design", {})
+    doc.section("Key settings (from the plan)", "A few of the plan's settings; the full list is in plan.yaml.")
+    doc.table([{"Setting": k, "Value": v} for k, v in (
+        ("First-experiment users", f"{spec['first_users']:,}"),
+        ("Long-term holdout share", f"{spec['first_holdout_share']:.0%}"),
+        ("Coupon arms", ", ".join(a["name"].replace(" coupon", "") if i else a["name"]
+                                  for i, a in enumerate(spec["actions"]))),
+        ("Primary outcome", spec["primary"]), ("Long-window guardrail", spec["long_outcome"]),
+        ("Coverage cap in the plan", f"{spec['coverage']:.0%} of users (stage 7 sets the candidate's own cap)"),
+        ("Budget per user", f"${spec['budget_per_user']:.2f}"),
+        ("Policy-test users", f"{online['users']:,}" if online.get("users") else "—"))])
+
+
+def files(doc: Doc, ctx: Context) -> None:
+    results = {row["file"] for row in ctx.stored if row["kind"] == "Result"}
+    results |= {"manifest.json", "10_record.md"}
+    data = set(ctx.data_files)
+    doc.section("Files to download", "Every file is listed with its SHA-256 hash in manifest.json, so a download can "
+                "be checked.")
+    rows, links = [], []
+    for name, what in DESCRIPTIONS.items():
+        if name in results:
+            rows.append({"File": name, "What it holds": what})
+            links.append((name, name))
+    for bundle, (_, _, title) in BUNDLES.items():
+        names = members(bundle, results, data)
+        if names:
+            rows.append({"File": f"{title} ({len(names)} files)", "What it holds": BUNDLE_TEXT[bundle](names)})
+            links.append((bundle, bundle))
+    if "refreshed_snapshot.parquet" in data:
+        rows.append({"File": "refreshed_snapshot.parquet",
+                     "What it holds": "User snapshot for the next round, with coupon history"})
+        links.append(("refreshed_snapshot.parquet", data_link(ctx.release, "refreshed_snapshot.parquet")))
+    doc.table(rows)
+    for text, target in links:
+        doc.download(text, target)
+    doc.text(f"Results folder: `{ctx.shown('results')}`. Data folder: `{ctx.shown('data')}`.")

@@ -95,6 +95,22 @@ class OnlineSpec(FrozenSpec):
     holdout_share: float = Field(gt=0, lt=0.25)
 
 
+class MonitorSpec(FrozenSpec):
+    """Thresholds of the stage 9 checks (09_monitor.md). Feature drift above max_psi (round level) is drift;
+    above psi_watch it is watched."""
+    psi_watch: float = Field(default=0.1, gt=0)
+    max_ks: float = Field(default=0.1, gt=0, lt=1)
+    max_mix_psi: float = Field(default=0.1, gt=0)            # coupon mix against the online test's candidate arm
+    holdout_tolerance: float = Field(default=0.01, gt=0, lt=1)
+    propensity_extreme: float = Field(default=0.95, gt=0.5, lt=1)
+    max_extreme_share: float = Field(default=0.05, gt=0, lt=1)
+    sparse_neighbors: int = Field(default=10, ge=1)
+    sparse_quantile: float = Field(default=0.99, gt=0.5, lt=1)
+    max_sparse_share: float = Field(default=0.05, gt=0, lt=1)
+    max_domain_auc: float = Field(default=0.6, gt=0.5, lt=1)
+    extreme_effect_quantile: float = Field(default=0.99, gt=0.5, lt=1)
+
+
 class SimulatedTrueEffect(FrozenSpec):
     base_lift: float = 0.015
     responsive_lift: float = 0.080
@@ -188,6 +204,7 @@ class RoundSpec(FrozenSpec):
     max_smd: float = Field(gt=0)
     max_ood: float = Field(gt=0, lt=1)
     max_psi: float = Field(gt=0)
+    monitor: MonitorSpec = MonitorSpec()
     online: OnlineSpec
     simulation: bool
 

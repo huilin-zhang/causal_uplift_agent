@@ -38,10 +38,11 @@ def _client(cfg: dict):
 
 
 def log_round(cfg: dict, round_params: dict[str, Any], candidates: dict[str, dict[str, Any]], selected: str,
-              model_path: Path, artifacts: list[Path]) -> dict[str, Any]:
+              model_path: Path, artifacts: list[Path], scorer_files: list[Path] = ()) -> dict[str, Any]:
     """One parent run per round and one nested run per uplift candidate; register only the selected model.
 
-    Candidate metrics carry a `stage` tag: validation metrics drove selection, test metrics are reported after it.
+    `scorer_files` (such as the frozen candidate_policy.json) are logged beside the model under scorer/, so the
+    registered version holds what the scorer needs. Candidate metrics carry a `stage` tag: validation metrics drove selection, test metrics are reported after it.
     """
     mlflow, client = _client(cfg)
     name, exp_name = cfg["mlflow"]["model_name"], cfg["mlflow"]["experiment"]
@@ -62,12 +63,15 @@ def log_round(cfg: dict, round_params: dict[str, Any], candidates: dict[str, dic
                                  "servable": str(info.get("servable", True)).lower()})
                 runs[learner] = child.info.run_id
         mlflow.log_artifact(str(model_path), artifact_path="scorer")
+        for path in scorer_files:
+            mlflow.log_artifact(str(path), artifact_path="scorer")
         for path in artifacts:
             if path.is_file():
                 mlflow.log_artifact(str(path), artifact_path="reports")
     version = client.create_model_version(name=_ensure_model(client, name), source=f"runs:/{parent.info.run_id}/scorer",
                                           run_id=parent.info.run_id, tags={"learner": selected,
-                                                                           "release": round_params["release"]}).version
+                                                                           "release": round_params["release"],
+                                                                           "policy_model": str(round_params.get("policy_model"))}).version
     return {"tracking_uri": _tracking_uri(cfg["mlflow"]["tracking_uri"]), "experiment": exp_name,
             "experiment_id": experiment.experiment_id, "parent_run_id": parent.info.run_id, "candidate_runs": runs,
             "model_name": name, "version": str(version), "selected": selected}

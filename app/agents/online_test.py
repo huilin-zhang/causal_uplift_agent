@@ -20,7 +20,7 @@ from app.agents import online_outcomes
 from app.agents.contracts import ExperimentAdapter, RoundSpec
 from app.agents.diagnose import audit, support
 from app.agents.estimate_models import FittedModels
-from app.agents.policy import policy_arrays
+from app.agents.policy import CandidatePolicy, policy_arrays, positive_share
 from app.agents.treatment_assignment import compare, design_power, interval, randomize, stable_uniform
 
 POLICY_NAMES = {"-2": "Exploration", "-1": "Long-term holdout", "0": "Incumbent", "1": "Candidate"}
@@ -29,7 +29,7 @@ METRICS = ("outcome", "cost", "profit", "long_outcome")
 
 def run_online(frame: pd.DataFrame, reference: pd.DataFrame, models: FittedModels, adapter: ExperimentAdapter,
                spec: RoundSpec, assigned_time: pd.Timestamp, read_at: pd.Timestamp,
-               model_version: str = "") -> tuple:
+               model_version: str = "", *, candidate: CandidatePolicy) -> tuple:
     _, drift = support(reference, frame, spec.features)
     half = (1 - spec.online.holdout_share - spec.online.exploration_share) / 2
     shares = {-2: spec.online.exploration_share, -1: spec.online.holdout_share, 0: half, 1: half}
@@ -54,9 +54,13 @@ def run_online(frame: pd.DataFrame, reference: pd.DataFrame, models: FittedModel
         unsupported, _ = support(reference, cohort, spec.features)
         limits = adapter.limits(cohort)
         candidate_log, incumbent_log = {}, {}
-        candidate, candidate_plan = policy_arrays(models, cohort, limits, spec, unsupported, log=candidate_log)
-        incumbent, incumbent_plan = policy_arrays(models, cohort, limits, spec, unsupported, incumbent=True,
-                                                  log=incumbent_log)
+        chosen, candidate_plan = policy_arrays(models, cohort, limits, spec, unsupported, candidate=candidate,
+                                               log=candidate_log)
+        incumbent, incumbent_plan = policy_arrays(models, cohort, limits, spec, unsupported, candidate=None,
+                                                  incumbent=True, log=incumbent_log)
+        # Described only: the share of the arm with at least one coupon of positive net value (stage 7 records the
+        # same share on its N users).
+        candidate_plan["positive_share"] = positive_share(models, cohort, limits, unsupported, candidate)
         users = cohort["user_id"].to_numpy()
         effects = candidate_log["effects"][:, 1:]
         own = candidate_log if arm == 1 else incumbent_log
@@ -65,9 +69,9 @@ def run_online(frame: pd.DataFrame, reference: pd.DataFrame, models: FittedModel
             logged["uplift_score_by_coupon"][user] = [float(v) for v in effects[i]]
             logged["uplift_rank"][user] = candidate_log["priority"][i]
             logged["allocation_reason"][user] = own["reason"][i]
-        assignments.loc[selected, "candidate_action"] = candidate
+        assignments.loc[selected, "candidate_action"] = chosen
         assignments.loc[selected, "incumbent_action"] = incumbent
-        assignments.loc[selected, "action"] = candidate if arm == 1 else incumbent
+        assignments.loc[selected, "action"] = chosen if arm == 1 else incumbent
         allocations[POLICY_NAMES[str(arm)]] = candidate_plan if arm == 1 else incumbent_plan
     for column, values in logged.items():
         assignments[column] = assignments["user_id"].map(values)
@@ -87,7 +91,7 @@ def run_online(frame: pd.DataFrame, reference: pd.DataFrame, models: FittedModel
     trigger_share = float((assignments.loc[policy_arms, "candidate_action"]
                            != assignments.loc[policy_arms, "incumbent_action"]).mean())
     power = plan_power(reference, spec, int(round(half * len(frame))), trigger_share,
-                       triggered_reference(reference, models, adapter, spec))
+                       triggered_reference(reference, models, adapter, spec, candidate))
     trial = adapter.observe(frame, assignments.copy(), spec.seed + 102)
     audits, joined = audit(frame, assignments, trial, shares, spec, read_at, policy_test=True)
     early_read = assigned_time + pd.Timedelta(hours=spec.primary_hours + spec.label_lag_hours)
@@ -104,7 +108,8 @@ def run_online(frame: pd.DataFrame, reference: pd.DataFrame, models: FittedModel
         "unit": "user", "randomization": "Stable hash of user ID with a fixed salt; each user stays in one arm",
         "assigned_time": assigned_time.isoformat(), "early_read": early_read.isoformat(),
         "final_read": read_at.isoformat(), "users": len(frame),
-        "budget_per_user": spec.budget_per_user, "coverage_cap": spec.coverage,
+        "budget_per_user": spec.budget_per_user, "coverage_cap": candidate.cap_share,
+        "incumbent_coverage_cap": spec.coverage, "candidate_policy": candidate.as_dict(),
         "incumbent_action": spec.actions[spec.online.incumbent_action].name, "covariate": spec.cuped}
     return trial, report
 
@@ -112,13 +117,13 @@ def run_online(frame: pd.DataFrame, reference: pd.DataFrame, models: FittedModel
 # Power -----------------------------------------------------------------------------------------------------
 
 def triggered_reference(reference: pd.DataFrame, models: FittedModels, adapter: ExperimentAdapter,
-                        spec: RoundSpec) -> np.ndarray:
+                        spec: RoundSpec, candidate: CandidatePolicy) -> np.ndarray:
     """Mask of first-experiment training users for whom the two policies would choose different actions."""
     unsupported, _ = support(reference, reference, spec.features)
     limits = adapter.limits(reference)
-    candidate, _ = policy_arrays(models, reference, limits, spec, unsupported)
-    incumbent, _ = policy_arrays(models, reference, limits, spec, unsupported, incumbent=True)
-    return candidate != incumbent
+    chosen, _ = policy_arrays(models, reference, limits, spec, unsupported, candidate=candidate)
+    incumbent, _ = policy_arrays(models, reference, limits, spec, unsupported, candidate=None, incumbent=True)
+    return chosen != incumbent
 
 
 def plan_power(reference: pd.DataFrame, spec: RoundSpec, arm_size: int, trigger_share: float,

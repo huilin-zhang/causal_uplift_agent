@@ -64,9 +64,18 @@ python -m pipelines.run_pipeline render-plan --check                            
 python -m pipelines.run_pipeline run coupon_30d_retention --release demo-001 --first-at 2026-09-25T12:00:00Z
 python -m pipelines.run_pipeline verify coupon_30d_retention demo-001
 python -m pipelines.run_pipeline ask "Why was the decision hold?" --experiment coupon_30d_retention
+python -m pipelines.run_pipeline ask "What did run009 decide?" --stream          # print progress events as they come
+python -m pipelines.run_pipeline rag-index build                                # embed the corpus into a new vector snapshot
+python -m pipelines.run_pipeline rag-index status                               # show the live snapshot and stale files
 ```
 
 `run` reads `plan/plan.yaml`, runs every pipeline step, and writes the data to `data/<release>/` and the reports
 to `results/<release>/`. `ask` sends a question to the LLM layer (Explain). It answers from the selected run and
 from the RAG index, which covers `docs/tech knowledge/` and the Markdown files here: each `plan.md`,
 `data_generation.md`, and the step reports of the newest runs.
+
+With no `--experiment` or `--release`, `ask` finds them in the question; a question about results with
+neither uses the newest run of `explain.default_experiment` and says so in its first sentence. When a vector
+snapshot exists (`rag-index build`, Gemini embeddings, needs `GEMINI_API_KEY` and the `rag` extra), retrieval
+fuses TF-IDF and vector results; otherwise it uses TF-IDF only. The API offers the same answer as a stream of
+server-sent events at `POST /rounds/explain/stream`.

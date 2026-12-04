@@ -35,12 +35,32 @@ agent:
 llm:
   plugins: [rag]                # context plugins the LLM layer calls; [] or UPLIFT_LLM_PLUGINS=none turns them off
 
+explain:
+  engine: graph                 # graph (LangGraph: Router, Planner, Executor, Reflector, Critic) | legacy
+  generate: false               # true: write the answer with Gemini from verified evidence (falls back to excerpts)
+  default_experiment: coupon_30d_retention  # run questions with no experiment or run use its newest run
+  max_tool_calls: 4             # read-only tool calls per answer
+  max_replans: 1                # targeted re-plans after the Reflector finds a gap
+
 rag:
   min_score: 0.03               # drop passages less similar than this (cosine, 0-1); short Chinese questions score about 0.05
   exclude: [AGENTS.md, CLAUDE.md]  # instruction files inside the knowledge folders
   max_releases: 3               # results of the active release plus the newest N per experiment are indexed
   experiment_min_score: 0.12    # experiment files need a closer match than the knowledge cards, so a question
                                 # that is not about an experiment is answered from the cards
+  vector: true                  # also search the published LlamaIndex snapshot (rag-index build); TF-IDF only when absent
+  index_dir: artifacts/rag      # snapshots and the CURRENT pointer
+  embedding_model: gemini-embedding-001
+  embed_per_minute: 90          # build pace; the free Gemini tier allows 100 embedding requests a minute
+  candidates: 8                 # candidates per retriever before reciprocal rank fusion
+  keep: 6                       # passages kept after fusion
+  keyword_weight: 0.5           # TF-IDF weight in the fusion (vector 1.0); evals/explain MRR@5: 0.85 (1.0: 0.77)
+  vector_min_score: 0.65        # open questions: a passage needs this cosine similarity (gemini-embedding-001;
+  keyword_strong_score: 0.15    # real hits 0.70-0.79, near misses about 0.60) or this TF-IDF score to be kept
+  aliases:                      # acronyms the knowledge cards spell out but never use; added to the query
+    ITT: intention-to-treat
+    ATE: average treatment effect
+    HTE: heterogeneous treatment effect
 
 mlflow:
   tracking_uri: sqlite:///artifacts/mlflow.db

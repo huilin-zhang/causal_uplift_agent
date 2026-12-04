@@ -673,6 +673,7 @@ def _uplift_models(doc: Doc, ctx: Context) -> None:
                      f"Mean predicted effect ({arm_names})":
                          " / ".join(_signed(e["mean"] * 100) for e in c["effects"].values()) + " pp"})
     doc.table(rows)
+    doc.text(_ships(record, "The model with the lowest validation DR loss"))
     share = ctx.spec["actions"][1]["probability"] if ctx.spec.get("actions") else 0.25
     doc.text("**What the columns mean**")
     doc.text("- **DR target.** A noisy estimate of one user's coupon effect, built from the user's actual outcome. It "
@@ -788,6 +789,7 @@ def evaluate(doc: Doc, ctx: Context) -> None:
                 "BLP slope [95% CI]": _interval(m.get("blp"), 2, sign=""),
                 "Calibration error (pp)": _calibration_cell(m["calibration_error_by_arm"][key], p=False)}
                for name, m in ((n, models[n]) for n in rows)])
+    doc.text(_ships(record, "The selected model (lowest validation DR loss, stage 4)"))
     doc.text(f"- ROC AUC, LogLoss, Qini, BLP slope and calibration error are for the {actions[arm]} arm against no "
              "coupon; √PEHE pools the three coupon arms. Tabs 1 to 4 give every arm.\n"
              "- ROC AUC and LogLoss are shown for the S-Learner and T-Learner only, as in Tab 1.")
@@ -1027,6 +1029,13 @@ def _inference(doc: Doc, ctx: Context, models: dict, rows: list[str], selected: 
                     + (f"Against the proposed thresholds, {' and '.join(crossed)} would raise a flag. "
                        if crossed else "Neither value crosses the proposed thresholds. ")
                     + "The thresholds are a proposal; the check shows Waiting until the experiment owner confirms them.")
+
+
+def _ships(record: dict, what: str) -> str:
+    """Pages 04 and 05: the stage 4 choice is not necessarily the model the policy uses; stage 7 picks that one."""
+    model = record.get("candidate_policy", {}).get("model")
+    return (f"{what} is not necessarily the model that ships: stage 7 (Budget optimize) picks the model the policy "
+            "uses" + (f", in this round the {label(model)}." if model else "."))
 
 
 def gates(doc: Doc, record: dict) -> None:

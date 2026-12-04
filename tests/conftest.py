@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import numpy as np
@@ -10,6 +11,9 @@ import pytest
 
 from app.core.config import get_settings
 from app.data.simulate import feature_matrix, simulate
+
+# Tests stay offline: no Gemini embedding call per search. The vector tests pass their own retriever.
+os.environ.setdefault("UPLIFT_RAG_VECTOR", "0")
 
 
 def pytest_collection_modifyitems(config, items):

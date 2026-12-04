@@ -13,6 +13,8 @@ about an experiment or a run. Examples, from agent/:
     python -m pipelines.run_pipeline rebuild-reports coupon_30d_retention run004
     python -m pipelines.run_pipeline export-html coupon_30d_retention run004
     python -m pipelines.run_pipeline ask "Why was the decision hold?" --experiment coupon_30d_retention
+    python -m pipelines.run_pipeline ask "How does monitoring work?" --stream
+    python -m pipelines.run_pipeline rag-index build
 """
 
 from __future__ import annotations
@@ -62,6 +64,9 @@ def main() -> None:
     ask.add_argument("question")
     ask.add_argument("--experiment", help="Explain one experiment; with --release, one of its runs")
     ask.add_argument("--release", help="Release to explain (default: the newest release of --experiment)")
+    ask.add_argument("--stream", action="store_true", help="Print progress to stderr, then the full result")
+    index = sub.add_parser("rag-index", help="Build or inspect the LlamaIndex vector snapshot used by RAG")
+    index.add_argument("action", choices=("build", "status"))
     helps = {"rebuild-reports": "Rewrite a release's stage reports from its round.json (not for a promoted release)",
              "export-html": "Write results/<release>/exports/report.html, one file with every stage report"}
     for name in ("verify", "promote", "rollback", "rebuild-reports", "export-html"):
@@ -75,6 +80,9 @@ def main() -> None:
         folder = create_experiment(args.root, args.experiment, args.name)
         write_plan_doc(registry(args.root)[args.experiment], args.root)
         print(f"Created {folder}. Edit plan/plan.yaml and data/simulator.py, then run render-plan.")
+        return
+    if args.command == "rag-index":
+        _rag_index(args.action)
         return
     experiments = registry()
     if args.command == "list":
@@ -134,9 +142,45 @@ def _run(parser: argparse.ArgumentParser, args: argparse.Namespace, spec) -> Non
         parser.exit(1, record["blocked_reason"] + "\n")
 
 
-def _ask(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
-    from app.agents.explain import explain
+def _rag_index(action: str) -> None:
+    from app.core.config import get_settings
+    from app.llm import vector_index
 
+    settings = get_settings()
+    if action == "build":
+        folder = vector_index.build(settings)
+        print(f"Published RAG snapshot {folder.name}")
+    print(json.dumps(vector_index.status(settings), indent=2, ensure_ascii=False))
+
+
+def _ask(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    import sys
+
+    from app.agents.explain import explain
+    from app.core.config import get_settings
+
+    if get_settings().get("explain", {}).get("engine") == "graph":
+        # The graph resolves the scope with the same rules as the API and the web app.
+        source = "request" if args.experiment or args.release else None
+        if args.stream:
+            from app.agents.explain_graph import explain_events
+
+            for event in explain_events(args.root, args.question, experiment=args.experiment,
+                                        release=args.release, source=source):
+                if event["type"] == "stage" and not event.get("elapsed"):
+                    print(f"… {event['label']}", file=sys.stderr)
+                elif event["type"] == "error":
+                    parser.exit(1, event["message"] + "\n")
+                elif event["type"] == "complete":
+                    print(json.dumps(event["result"], indent=2, ensure_ascii=False))
+            return
+        try:
+            result = explain(args.root, args.question, experiment=args.experiment, release=args.release,
+                             source=source)
+        except ValueError as exc:
+            parser.exit(1, f"{exc}\n")
+        print(json.dumps(result, indent=2, ensure_ascii=False))
+        return
     if args.release and not args.experiment:
         parser.error("--release needs --experiment.")
     folder = None

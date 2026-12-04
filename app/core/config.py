@@ -66,6 +66,12 @@ def _env_overrides(cfg: dict[str, Any]) -> dict[str, Any]:
         # An empty value keeps base.yaml, so a blank Compose variable cannot disable RAG.
         cfg.setdefault("llm", {})["plugins"] = [
             name.strip() for name in env["UPLIFT_LLM_PLUGINS"].split(",") if name.strip()]
+    if env.get("UPLIFT_EXPLAIN_ENGINE", "").strip():
+        cfg.setdefault("explain", {})["engine"] = env["UPLIFT_EXPLAIN_ENGINE"].strip().lower()
+    if env.get("UPLIFT_EXPLAIN_GENERATE", "").strip():
+        cfg.setdefault("explain", {})["generate"] = env["UPLIFT_EXPLAIN_GENERATE"].strip().lower() in {"1", "true", "yes"}
+    if env.get("UPLIFT_RAG_VECTOR", "").strip():
+        cfg.setdefault("rag", {})["vector"] = env["UPLIFT_RAG_VECTOR"].strip().lower() in {"1", "true", "yes"}
     if "AGENT_PROVIDER" in env:
         cfg["agent"]["provider"] = env["AGENT_PROVIDER"]
     if "MLFLOW_TRACKING_URI" in env:

@@ -1,0 +1,2494 @@
+{
+  "summary": {
+    "extractive": {
+      "questions": 36,
+      "endpoint_correct": 36,
+      "field_coverage_all": 0.971,
+      "field_coverage_compound": 1.0,
+      "field_coverage_simple": 0.967,
+      "scope_violations": 0,
+      "scope_violations_heldout": 0,
+      "simulated_as_observed": 0,
+      "ms_total_p50": 117,
+      "ms_total_p95": 579,
+      "ms_first_stage_p50": 0,
+      "ms_first_stage_p95": 0,
+      "ms_first_text_p50": 117,
+      "ms_first_text_p95": 579
+    },
+    "generative": {
+      "questions": 36,
+      "endpoint_correct": 36,
+      "field_coverage_all": 0.967,
+      "field_coverage_compound": 0.967,
+      "field_coverage_simple": 0.967,
+      "scope_violations": 0,
+      "scope_violations_heldout": 0,
+      "simulated_as_observed": 0,
+      "ms_total_p50": 1488,
+      "ms_total_p95": 4234,
+      "ms_first_stage_p50": 0,
+      "ms_first_stage_p95": 0,
+      "ms_first_text_p50": 1185,
+      "ms_first_text_p95": 4234
+    },
+    "generative_fallbacks": 3
+  },
+  "rows": [
+    {
+      "id": "t01en",
+      "subset": "qini",
+      "split": "dev",
+      "engine": "graph",
+      "language": "en",
+      "expected_endpoint": "complete",
+      "endpoint": "complete",
+      "fields": [
+        "knowledge"
+      ],
+      "fields_covered": [
+        "knowledge"
+      ],
+      "coverage": 1.0,
+      "scope_violations": [],
+      "simulated_as_observed": false,
+      "provider": "deterministic",
+      "fallback": null,
+      "ms_total": 12097,
+      "ms_first_stage": 2,
+      "ms_first_text": 12097,
+      "tools": [
+        "search_knowledge"
+      ],
+      "stop_reason": "complete",
+      "citations": [
+        "docs/tech knowledge/evaluation_metrics.md > Qini curve and coefficient"
+      ],
+      "answer": "Sort customers by predicted uplift. At each cut-off, the Qini curve counts extra retained customers: treated retained minus control retained, with the control count scaled to the treated group size. The Qini coefficient is the average gap between this curve and the straight line of random targeting. Zero means no better than random. Qini works on real A/B data because it uses observed outcomes only, but it is noisy when effects are small. [1]"
+    },
+    {
+      "id": "t01zh",
+      "subset": "qini",
+      "split": "dev",
+      "engine": "graph",
+      "language": "zh",
+      "expected_endpoint": "complete",
+      "endpoint": "complete",
+      "fields": [
+        "knowledge"
+      ],
+      "fields_covered": [
+        "knowledge"
+      ],
+      "coverage": 1.0,
+      "scope_violations": [],
+      "simulated_as_observed": false,
+      "provider": "deterministic",
+      "fallback": null,
+      "ms_total": 511,
+      "ms_first_stage": 2,
+      "ms_first_text": 510,
+      "tools": [
+        "search_knowledge"
+      ],
+      "stop_reason": "complete",
+      "citations": [
+        "docs/tech knowledge/evaluation_metrics.md > Qini curve and coefficient"
+      ],
+      "answer": "知识卡片：Sort customers by predicted uplift. At each cut-off, the Qini curve counts extra retained customers: treated retained minus control retained, with the control count scaled to the treated group size. The Qini coefficient is the average gap between this curve and the straight line of random targeting. Zero means no better than random. Qini works on real A/B data because it uses observed outcomes only, but it is noisy when effects are small. [1]"
+    },
+    {
+      "id": "t02en",
+      "subset": "cuped",
+      "split": "dev",
+      "engine": "graph",
+      "language": "en",
+      "expected_endpoint": "complete",
+      "endpoint": "complete",
+      "fields": [
+        "knowledge"
+      ],
+      "fields_covered": [
+        "knowledge"
+      ],
+      "coverage": 1.0,
+      "scope_violations": [],
+      "simulated_as_observed": false,
+      "provider": "deterministic",
+      "fallback": null,
+      "ms_total": 504,
+      "ms_first_stage": 0,
+      "ms_first_text": 504,
+      "tools": [
+        "search_knowledge"
+      ],
+      "stop_reason": "complete",
+      "citations": [
+        "docs/tech knowledge/variance_reduction.md > CUPED (分组前数据调整)",
+        "docs/tech knowledge/variance_reduction.md > Regression form (回归形式)"
+      ],
+      "answer": "CUPED (Controlled-experiment Using Pre-Experiment Data, Deng et al. 2013) adjusts each user's outcome with a pre-assignment metric X: Y_adj = Y - θ (X - mean(X)), with θ = cov(Y, X) / var(X) estimated on all arms pooled. In the coupon test X is the number of completed restaurant orders in the 28 days before assignment, and Y is the 0/1 \"ordered within 168 hours\" label. Because X is measured before assignment, it has the same mean in every arm, so the adjustment cannot bias the effect. The variance shrinks by a factor of (1 - ρ^2), where ρ is the correlation of X and Y; ρ = 0.3 gives only a 9% reduction, so a narrower interval is not guaranteed. Users with no orders get X = 0 only when their history is complete; users with missing history get a separate flag. Never use anything measured … [1]\n\nCUPED and stratification can be combined in one regression: Y on the treatment dummies, stratum dummies and the centered pre-period metric, with treatment interactions (Lin 2013, see \"Average treatment effect\" in the A/B test checks). Use robust standard errors at the user level. [2]"
+    },
+    {
+      "id": "t02zh",
+      "subset": "cuped",
+      "split": "dev",
+      "engine": "graph",
+      "language": "zh",
+      "expected_endpoint": "complete",
+      "endpoint": "complete",
+      "fields": [
+        "knowledge"
+      ],
+      "fields_covered": [
+        "knowledge"
+      ],
+      "coverage": 1.0,
+      "scope_violations": [],
+      "simulated_as_observed": false,
+      "provider": "deterministic",
+      "fallback": null,
+      "ms_total": 506,
+      "ms_first_stage": 0,
+      "ms_first_text": 506,
+      "tools": [
+        "search_knowledge"
+      ],
+      "stop_reason": "complete",
+      "citations": [
+        "docs/tech knowledge/variance_reduction.md > CUPED (分组前数据调整)",
+        "docs/tech knowledge/variance_reduction.md > Regression form (回归形式)",
+        "docs/tech knowledge/coupon_economics.md > Coupon economics > Cost per incremental user vs per incremental order (每个增量下单用户成本与每个增量订单成本)",
+        "docs/tech knowledge/evaluation_metrics.md > Evaluation metrics for uplift > PEHE"
+      ],
+      "answer": "知识卡片：CUPED (Controlled-experiment Using Pre-Experiment Data, Deng et al. 2013) adjusts each user's outcome with a pre-assignment metric X: Y_adj = Y - θ (X - mean(X)), with θ = cov(Y, X) / var(X) estimated on all arms pooled. In the coupon test X is the number of completed restaurant orders in the 28 days before assignment, and Y is the 0/1 \"ordered within 168 hours\" label. Because X is measured before assignment, it has the same mean in every arm, so the adjustment cannot bias the effect. The variance shrinks by a factor of (1 - ρ^2), where ρ is the correlation of X and Y; ρ = 0.3 gives only a 9% reduction, so a narrower interval is not guaranteed. Users with no orders get X = 0 only when their history is complete; users with missing history get a separate flag. Never use anything measured … [1]\n\n知识卡片：CUPED and stratification can be combined in one regression: Y on the treatment dummies, stratum dummies and the centered pre-period metric, with treatment interactions (Lin 2013, see \"Average treatment effect\" in the A/B test checks). Use robust standard errors at the user level. [2]\n\n知识卡片：Incremental cost per user = coupon cost per assigned user in the arm - the same in control. Cost per incremental ordering user = incremental cost per user / uplift in order rate. Cost per incremental order = incremental cost per user / difference in orders per user. Example: 27% of users redeem $4 each, control has no coupon cost, uplift is 2 pp: $1.08 / 0.02 = $54 per extra ordering user. The two costs coincide only if each user orders at most once. Interpret them only when the denominator is clearly positive, and compare with incremental value in the same unit. [3]\n\n知识卡片：Precision in estimation of heterogeneous effects: the root mean squared error between estimated and true effects. It needs the true effect, so it only works on simulated data. A useful reference is the PEHE of predicting the average effect for everyone; a model worse than that has learned noise. [4]"
+    },
+    {
+      "id": "t03en",
+      "subset": "threshold",
+      "split": "heldout",
+      "engine": "graph",
+      "language": "en",
+      "expected_endpoint": "complete",
+      "endpoint": "complete",
+      "fields": [
+        "knowledge"
+      ],
+      "fields_covered": [
+        "knowledge"
+      ],
+      "coverage": 1.0,
+      "scope_violations": [],
+      "simulated_as_observed": false,
+      "provider": "deterministic",
+      "fallback": null,
+      "ms_total": 538,
+      "ms_first_stage": 0,
+      "ms_first_text": 537,
+      "tools": [
+        "search_knowledge"
+      ],
+      "stop_reason": "complete",
+      "citations": [
+        "docs/tech knowledge/coupon_economics.md > Threshold coupon (满减券)",
+        "docs/tech knowledge/coupon_economics.md > Nominal vs effective discount rate (名义与实际折扣率)",
+        "docs/tech knowledge/experiment_design.md > Treatment and control (Treatment／Control)",
+        "docs/tech knowledge/coupon_economics.md > Coupon funnel: impression, claim, redemption (展示、领取、核销)"
+      ],
+      "answer": "A coupon that takes a fixed amount off once the order subtotal reaches a threshold, for example \"$4 off orders of $25 or more\". In the coupon test each user's threshold comes from their average restaurant subtotal in the last 90 days, rounded up to a multiple of $5 with a $15 minimum, or $25 with no recent orders. The amount off is 5%, 15% or 25% of the threshold, rounded to $0.5 with a $1 minimum. The amount stays fixed even if the order is larger than the threshold. [1]\n\nThe nominal rate is the arm label: 5%, 15% or 25%. Rounding changes the real rate at the threshold: 5% of $15 is $0.75, raised to the $1 minimum, so $1 / $15 = 6.7%. The discount rate at the threshold is amount off / threshold. On a larger order the actual discount is lower, because the amount is fixed. Use the effective rate when relating response to discount depth. [2]\n\nThe treatment T is the policy a user is randomly assigned to; control (T = 0) is the current experience without it. In the coupon test T = 0 gets no coupon and T = 1, 2, 3 get a coupon worth 5%, 15% or 25% of the user's threshold. T is the first assignment and never changes: a failed send or an unopened app does not move a user to another group. Each coupon arm vs control measures the whole package (coupon plus its notices), not the coupon amount alone. [3]\n\nImpression: the coupon is shown to the user. Claim: the user saves or accepts it, if the product requires that step. Redemption (核销): the coupon is actually applied to a completed order. Redemption rate = redeemed coupons / coupons issued (or claimed; fix the denominator in advance). These rates show where users drop out, but they are not the effect: users who would have ordered anyway also redeem. [4]"
+    },
+    {
+      "id": "t03zh",
+      "subset": "threshold",
+      "split": "heldout",
+      "engine": "graph",
+      "language": "zh",
+      "expected_endpoint": "complete",
+      "endpoint": "complete",
+      "fields": [
+        "knowledge"
+      ],
+      "fields_covered": [
+        "knowledge"
+      ],
+      "coverage": 1.0,
+      "scope_violations": [],
+      "simulated_as_observed": false,
+      "provider": "deterministic",
+      "fallback": null,
+      "ms_total": 527,
+      "ms_first_stage": 0,
+      "ms_first_text": 527,
+      "tools": [
+        "search_knowledge"
+      ],
+      "stop_reason": "complete",
+      "citations": [
+        "docs/tech knowledge/coupon_economics.md > Threshold coupon (满减券)",
+        "docs/tech knowledge/coupon_economics.md > Coupon economics > Nominal vs effective discount rate (名义与实际折扣率)",
+        "docs/tech knowledge/coupon_economics.md > Coupon economics > Coupon funnel: impression, claim, redemption (展示、领取、核销)",
+        "docs/tech knowledge/coupon_economics.md > Coupon economics > Pull-forward effect (消费提前)"
+      ],
+      "answer": "知识卡片：A coupon that takes a fixed amount off once the order subtotal reaches a threshold, for example \"$4 off orders of $25 or more\". In the coupon test each user's threshold comes from their average restaurant subtotal in the last 90 days, rounded up to a multiple of $5 with a $15 minimum, or $25 with no recent orders. The amount off is 5%, 15% or 25% of the threshold, rounded to $0.5 with a $1 minimum. The amount stays fixed even if the order is larger than the threshold. [1]\n\n知识卡片：The nominal rate is the arm label: 5%, 15% or 25%. Rounding changes the real rate at the threshold: 5% of $15 is $0.75, raised to the $1 minimum, so $1 / $15 = 6.7%. The discount rate at the threshold is amount off / threshold. On a larger order the actual discount is lower, because the amount is fixed. Use the effective rate when relating response to discount depth. [2]\n\n知识卡片：Impression: the coupon is shown to the user. Claim: the user saves or accepts it, if the product requires that step. Redemption (核销): the coupon is actually applied to a completed order. Redemption rate = redeemed coupons / coupons issued (or claimed; fix the denominator in advance). These rates show where users drop out, but they are not the effect: users who would have ordered anyway also redeem. [3]\n\n知识卡片：A coupon can move an order that would have happened in week 3 into week 1. The 7-day order rate rises, but total orders over a longer period do not. The 28-day orders-per-user guardrail checks for this: if the 7-day gain disappears by day 28, the coupon mostly shifted timing. [4]"
+    },
+    {
+      "id": "t04en",
+      "subset": "srm",
+      "split": "dev",
+      "engine": "graph",
+      "language": "en",
+      "expected_endpoint": "complete",
+      "endpoint": "complete",
+      "fields": [
+        "knowledge"
+      ],
+      "fields_covered": [
+        "knowledge"
+      ],
+      "coverage": 1.0,
+      "scope_violations": [],
+      "simulated_as_observed": false,
+      "provider": "deterministic",
+      "fallback": null,
+      "ms_total": 508,
+      "ms_first_stage": 0,
+      "ms_first_text": 508,
+      "tools": [
+        "search_knowledge"
+      ],
+      "stop_reason": "complete",
+      "citations": [
+        "docs/tech knowledge/ab_test_checks.md > Sample ratio mismatch (SRM)",
+        "docs/tech knowledge/ab_test_checks.md > Covariate balance",
+        "docs/tech knowledge/ab_test_checks.md > A/B test checks > Sample size per arm (样本量)",
+        "docs/tech knowledge/ab_test_checks.md > A/B test checks > A/A test (A/A 测试)"
+      ],
+      "answer": "If the test was planned as 50/50, the arm sizes should be close to 50/50. A chi-square test compares the observed counts with the planned split. A p-value below 0.001 means the split is broken: assignment, logging, or data loss is treating the arms differently. Stop and fix the pipeline before reading any effect. An effect estimate from a test with SRM cannot be trusted. [1]\n\nRandomization should make the arms look alike before treatment. For each pre-treatment feature compute the standardized mean difference (SMD): the difference in means divided by the pooled standard deviation. |SMD| below 0.1 is the usual bar. SMD does not depend on sample size, unlike a t-test, so it shows whether a gap is big enough to matter. [2]\n\nFor a 0/1 outcome compared between two arms: n per arm = (z_a + z_b)^2 x (p0(1-p0) + p1(1-p1)) / d^2. Here p0 is the control rate, d the effect to detect, p1 = p0 + d, z_a the z value for the two-sided significance level (1.96 for 5%) and z_b the z value for the power (0.84 for 80%). Coupon plan example: base rate 25%, d = 2 pp, three comparisons with Bonferroni (each at 0.05/3, z_a = 2.39). n is about (2.39 + 0.84)^2 x (0.1875 + 0.1971) / 0.0004, or 10,000 per arm. Telling apart two adjacent coupon arms 1.3 pp apart (25.7% vs 27.0%), without correction, needs about 18,000 per arm. Redo the numbers with the real base rate and the agreed MDE before fixing traffic. [3]\n\nBoth groups get exactly the same experience. A significant difference or an SRM then points to a fault in assignment, logging or analysis, not to any treatment. Run it before the real test on the same pipeline. At a 5% level, about 5% of A/A metrics will still look significant by chance; a much higher share means the pipeline is broken. [4]"
+    },
+    {
+      "id": "t04zh",
+      "subset": "srm",
+      "split": "dev",
+      "engine": "graph",
+      "language": "zh",
+      "expected_endpoint": "complete",
+      "endpoint": "complete",
+      "fields": [
+        "knowledge"
+      ],
+      "fields_covered": [
+        "knowledge"
+      ],
+      "coverage": 1.0,
+      "scope_violations": [],
+      "simulated_as_observed": false,
+      "provider": "deterministic",
+      "fallback": null,
+      "ms_total": 579,
+      "ms_first_stage": 0,
+      "ms_first_text": 579,
+      "tools": [
+        "search_knowledge"
+      ],
+      "stop_reason": "complete",
+      "citations": [
+        "docs/tech knowledge/ab_test_checks.md > A/B test checks > Sample ratio mismatch (SRM)",
+        "docs/tech knowledge/ipw_and_propensity.md > IPW and propensity scores > Overlap and confounding",
+        "docs/tech knowledge/ab_test_checks.md > A/B test checks > Covariate balance",
+        "docs/tech knowledge/ipw_and_propensity.md > IPW and propensity scores > Inverse probability weighting"
+      ],
+      "answer": "知识卡片：If the test was planned as 50/50, the arm sizes should be close to 50/50. A chi-square test compares the observed counts with the planned split. A p-value below 0.001 means the split is broken: assignment, logging, or data loss is treating the arms differently. Stop and fix the pipeline before reading any effect. An effect estimate from a test with SRM cannot be trusted. [1]\n\n知识卡片：IPW only removes bias from features that are measured. If staff used information not in the data, the estimate stays biased. Check overlap: if many customers have e(x) near 0 or 1, the data cannot tell what would have happened to them under the other choice. [2]\n\n知识卡片：Randomization should make the arms look alike before treatment. For each pre-treatment feature compute the standardized mean difference (SMD): the difference in means divided by the pooled standard deviation. |SMD| below 0.1 is the usual bar. SMD does not depend on sample size, unlike a t-test, so it shows whether a gap is big enough to matter. [3]\n\n知识卡片：Weight treated customers by 1/e(x) and control customers by 1/(1-e(x)). Both weighted arms then look like the full population, so their difference estimates the average effect. Normalized weights (the Hajek form) are more stable. Clip e(x) to [0.05, 0.95] so a few customers cannot dominate. [4]"
+    },
+    {
+      "id": "t05en",
+      "subset": "xlearner",
+      "split": "dev",
+      "engine": "graph",
+      "language": "en",
+      "expected_endpoint": "complete",
+      "endpoint": "complete",
+      "fields": [
+        "knowledge"
+      ],
+      "fields_covered": [
+        "knowledge"
+      ],
+      "coverage": 1.0,
+      "scope_violations": [],
+      "simulated_as_observed": false,
+      "provider": "deterministic",
+      "fallback": null,
+      "ms_total": 573,
+      "ms_first_stage": 0,
+      "ms_first_text": 573,
+      "tools": [
+        "search_knowledge"
+      ],
+      "stop_reason": "complete",
+      "citations": [
+        "docs/tech knowledge/uplift_learners.md > X-learner",
+        "docs/tech knowledge/estimator_selection.md > Randomized but unbalanced arms",
+        "docs/tech knowledge/uplift_learners.md > T-learner",
+        "docs/tech knowledge/estimator_selection.md > Randomized and balanced"
+      ],
+      "answer": "Fit the two outcome models, then impute an effect for every customer: for treated customers, observed churn minus predicted churn under control; for control customers, predicted churn under treatment minus observed churn. Regress these imputed effects on features and blend the two effect models with the propensity score. It helps when one arm is much larger than the other (Kuenzel et al. 2019). [1]\n\nWhen one arm holds more than 70% of customers, the X-learner uses the large arm to improve the model of the small one. Use the known assignment share as the propensity. [2]\n\nFit one churn model on the control arm and one on the treated arm. The uplift estimate is the difference of their predictions. It is simple, but each model sees half the data and their errors do not cancel, so the difference is noisy when the effect is small. [3]\n\nAll learners are valid and the propensity is known. Use the causal forest as the default and compare it with X- and T-learners on held-out data. [4]"
+    },
+    {
+      "id": "t05zh",
+      "subset": "xlearner",
+      "split": "dev",
+      "engine": "graph",
+      "language": "zh",
+      "expected_endpoint": "complete",
+      "endpoint": "complete",
+      "fields": [
+        "knowledge"
+      ],
+      "fields_covered": [
+        "knowledge"
+      ],
+      "coverage": 1.0,
+      "scope_violations": [],
+      "simulated_as_observed": false,
+      "provider": "deterministic",
+      "fallback": null,
+      "ms_total": 573,
+      "ms_first_stage": 0,
+      "ms_first_text": 573,
+      "tools": [
+        "search_knowledge"
+      ],
+      "stop_reason": "complete",
+      "citations": [
+        "docs/tech knowledge/uplift_learners.md > X-learner",
+        "docs/tech knowledge/estimator_selection.md > Randomized but unbalanced arms",
+        "docs/tech knowledge/uplift_learners.md > T-learner",
+        "docs/tech knowledge/uplift_learners.md > Multi-arm uplift"
+      ],
+      "answer": "知识卡片：Fit the two outcome models, then impute an effect for every customer: for treated customers, observed churn minus predicted churn under control; for control customers, predicted churn under treatment minus observed churn. Regress these imputed effects on features and blend the two effect models with the propensity score. It helps when one arm is much larger than the other (Kuenzel et al. 2019). [1]\n\n知识卡片：When one arm holds more than 70% of customers, the X-learner uses the large arm to improve the model of the small one. Use the known assignment share as the propensity. [2]\n\n知识卡片：Fit one churn model on the control arm and one on the treated arm. The uplift estimate is the difference of their predictions. It is simple, but each model sees half the data and their errors do not cancel, so the difference is noisy when the effect is small. [3]\n\n知识卡片：With several treatment arms (here coupon levels T = 1, 2, 3) the model predicts the outcome for the same user features X under every arm, including control. The uplift of arm k is P(order | X, T = k) - P(order | X, T = 0). A T-learner fits one model per arm; a single model can also take T as an input. Use the known assignment probability (0.25 per arm) wherever a learner needs a propensity. The policy then picks, for each user, the arm with the best net value or no coupon (see \"Multiple offers\" in the targeting policy). [4]"
+    },
+    {
+      "id": "t06en",
+      "subset": "pullforward",
+      "split": "heldout",
+      "engine": "graph",
+      "language": "en",
+      "expected_endpoint": "complete",
+      "endpoint": "complete",
+      "fields": [
+        "knowledge"
+      ],
+      "fields_covered": [
+        "knowledge"
+      ],
+      "coverage": 1.0,
+      "scope_violations": [],
+      "simulated_as_observed": false,
+      "provider": "deterministic",
+      "fallback": null,
+      "ms_total": 542,
+      "ms_first_stage": 0,
+      "ms_first_text": 542,
+      "tools": [
+        "search_knowledge"
+      ],
+      "stop_reason": "complete",
+      "citations": [
+        "docs/tech knowledge/coupon_economics.md > Discount conditioning (等券习惯)",
+        "docs/tech knowledge/coupon_economics.md > Coupon funnel: impression, claim, redemption (展示、领取、核销)",
+        "docs/tech knowledge/coupon_economics.md > Cost per incremental user vs per incremental order (每个增量下单用户成本与每个增量订单成本)",
+        "docs/tech knowledge/coupon_economics.md > Coupon economics > Pull-forward effect (消费提前)"
+      ],
+      "answer": "Users who get coupons often may learn to wait for the next one and order less at full price. This builds slowly, so a short test cannot detect it. A long-term holdout that receives no coupons gives the comparison; 28 days of data only speaks to 28 days. [1]\n\nImpression: the coupon is shown to the user. Claim: the user saves or accepts it, if the product requires that step. Redemption (核销): the coupon is actually applied to a completed order. Redemption rate = redeemed coupons / coupons issued (or claimed; fix the denominator in advance). These rates show where users drop out, but they are not the effect: users who would have ordered anyway also redeem. [2]\n\nIncremental cost per user = coupon cost per assigned user in the arm - the same in control. Cost per incremental ordering user = incremental cost per user / uplift in order rate. Cost per incremental order = incremental cost per user / difference in orders per user. Example: 27% of users redeem $4 each, control has no coupon cost, uplift is 2 pp: $1.08 / 0.02 = $54 per extra ordering user. The two costs coincide only if each user orders at most once. Interpret them only when the denominator is clearly positive, and compare with incremental value in the same unit. [3]\n\nA coupon can move an order that would have happened in week 3 into week 1. The 7-day order rate rises, but total orders over a longer period do not. The 28-day orders-per-user guardrail checks for this: if the 7-day gain disappears by day 28, the coupon mostly shifted timing. [4]"
+    },
+    {
+      "id": "t06zh",
+      "subset": "pullforward",
+      "split": "heldout",
+      "engine": "graph",
+      "language": "zh",
+      "expected_endpoint": "complete",
+      "endpoint": "complete",
+      "fields": [
+        "knowledge"
+      ],
+      "fields_covered": [
+        "knowledge"
+      ],
+      "coverage": 1.0,
+      "scope_violations": [],
+      "simulated_as_observed": false,
+      "provider": "deterministic",
+      "fallback": null,
+      "ms_total": 573,
+      "ms_first_stage": 0,
+      "ms_first_text": 573,
+      "tools": [
+        "search_knowledge"
+      ],
+      "stop_reason": "complete",
+      "citations": [
+        "docs/tech knowledge/coupon_economics.md > Cost per incremental user vs per incremental order (每个增量下单用户成本与每个增量订单成本)",
+        "docs/tech knowledge/coupon_economics.md > Coupon economics > Pull-forward effect (消费提前)",
+        "docs/tech knowledge/coupon_economics.md > Coupon economics > Discount conditioning (等券习惯)",
+        "docs/tech knowledge/coupon_economics.md > Coupon economics > Subsidizing organic orders (补贴自然订单)"
+      ],
+      "answer": "知识卡片：Incremental cost per user = coupon cost per assigned user in the arm - the same in control. Cost per incremental ordering user = incremental cost per user / uplift in order rate. Cost per incremental order = incremental cost per user / difference in orders per user. Example: 27% of users redeem $4 each, control has no coupon cost, uplift is 2 pp: $1.08 / 0.02 = $54 per extra ordering user. The two costs coincide only if each user orders at most once. Interpret them only when the denominator is clearly positive, and compare with incremental value in the same unit. [1]\n\n知识卡片：A coupon can move an order that would have happened in week 3 into week 1. The 7-day order rate rises, but total orders over a longer period do not. The 28-day orders-per-user guardrail checks for this: if the 7-day gain disappears by day 28, the coupon mostly shifted timing. [2]\n\n知识卡片：Users who get coupons often may learn to wait for the next one and order less at full price. This builds slowly, so a short test cannot detect it. A long-term holdout that receives no coupons gives the comparison; 28 days of data only speaks to 28 days. [3]\n\n知识卡片：Many coupon users would have ordered without it. Their discount is pure cost with no extra order. This is why cost per assigned user, not cost per redemption, is the right base, and why a high redemption rate can still lose money. [4]"
+    },
+    {
+      "id": "p01en",
+      "subset": "plan",
+      "split": "dev",
+      "engine": "graph",
+      "language": "en",
+      "expected_endpoint": "complete",
+      "endpoint": "complete",
+      "fields": [
+        "plan"
+      ],
+      "fields_covered": [
+        "plan"
+      ],
+      "coverage": 1.0,
+      "scope_violations": [],
+      "simulated_as_observed": false,
+      "provider": "deterministic",
+      "fallback": null,
+      "ms_total": 110,
+      "ms_first_stage": 0,
+      "ms_first_text": 109,
+      "tools": [
+        "read_plan"
+      ],
+      "stop_reason": "complete",
+      "citations": [
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > 1. Question",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > 2. Treatment and control",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > 3. Index",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > 5.4 Sizes and design"
+      ],
+      "answer": "- **Question:** Does the coupon campaign increase the 30-day reorder rate?\n**Coupon**\n- The coupon campaign runs for seven days, from 2026-03-01 to 2026-03-07\n  (city time, from midnight at the start of the first day to midnight at the end of the last).\n- Single-use discount = 5%, 15%, or 25% of the customer's average historical spend per order.\n- If the customer has no order history, use $25 as their average spend per order.\n**30-day reorder rate:**\n(formula in the plan)\nCalculate the rate separately for each group over the same seven-day campaign window. Count orders regardless of coupon … [1]\n\n(formula in the plan)\n- **Coupon**\n  - Each coupon provides a single-use discount in US dollars, calculated as the assigned percentage of the customer's average historical spend per order.\n  - If the customer has no order history, use $25 as their average spend per order.\n  - The coupon is valid for 7 days.\n- **Unit:** user\n- **Control:** Customers in the no-coupon arm.\n- **Held out:** 5% of users set aside before assignment and reported separately.\n| Arm | Share of the main experiment | Share of eligible users |\n|---|---|---|\n| No coupon | 25% | 23.75% |\n| 5% coupon | 25% | 23.75% |\n| 15% … [2]\n\nCategory  Variable name  Definition   \n \n  Primary Index   30_day_reorder_rate   (formula in the plan)  \n   30_day_churn_rate   (formula in the plan)  \n  Secondary Index   coupon_redemption_rate   (formula in the plan)  \n   order_rate   (formula in the plan)  \n   retention_rate_7d   (formula in the plan)  \n  Guardrail   cancellation_rate   (formula in the plan)  \n   refund_rate   (formula in the plan)  \n   manual_support_ticket_volume   (formula in the plan) Count tickets opened during the 7-day campaign by customers assigned to the arm.  \n   average_profit_per_user   (formula in the plan)  \n … [3]\n\n| Setting | Value |\n|---|---|\n| Users in the first experiment | 50,000 |\n| Initial experiment holdout share | 5% |\n| Planning base rate | 25% |\n| Planning lift (for power) | 2 pp |\n| Bootstrap replicates | 500 | [4]"
+    },
+    {
+      "id": "p01zh",
+      "subset": "plan",
+      "split": "dev",
+      "engine": "graph",
+      "language": "zh",
+      "expected_endpoint": "complete",
+      "endpoint": "complete",
+      "fields": [
+        "plan"
+      ],
+      "fields_covered": [
+        "plan"
+      ],
+      "coverage": 1.0,
+      "scope_violations": [],
+      "simulated_as_observed": false,
+      "provider": "deterministic",
+      "fallback": null,
+      "ms_total": 116,
+      "ms_first_stage": 0,
+      "ms_first_text": 116,
+      "tools": [
+        "read_plan"
+      ],
+      "stop_reason": "complete",
+      "citations": [
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > 1. Question",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > 2. Treatment and control",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > 3. Index",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > 5.4 Sizes and design"
+      ],
+      "answer": "方案摘录：- **Question:** Does the coupon campaign increase the 30-day reorder rate?\n**Coupon**\n- The coupon campaign runs for seven days, from 2026-03-01 to 2026-03-07\n  (city time, from midnight at the start of the first day to midnight at the end of the last).\n- Single-use discount = 5%, 15%, or 25% of the customer's average historical spend per order.\n- If the customer has no order history, use $25 as their average spend per order.\n**30-day reorder rate:**\n(formula in the plan)\nCalculate the rate separately for each group over the same seven-day campaign window. Count orders regardless of coupon … [1]\n\n方案摘录：(formula in the plan)\n- **Coupon**\n  - Each coupon provides a single-use discount in US dollars, calculated as the assigned percentage of the customer's average historical spend per order.\n  - If the customer has no order history, use $25 as their average spend per order.\n  - The coupon is valid for 7 days.\n- **Unit:** user\n- **Control:** Customers in the no-coupon arm.\n- **Held out:** 5% of users set aside before assignment and reported separately.\n| Arm | Share of the main experiment | Share of eligible users |\n|---|---|---|\n| No coupon | 25% | 23.75% |\n| 5% coupon | 25% | 23.75% |\n| 15% … [2]\n\n方案摘录：Category  Variable name  Definition   \n \n  Primary Index   30_day_reorder_rate   (formula in the plan)  \n   30_day_churn_rate   (formula in the plan)  \n  Secondary Index   coupon_redemption_rate   (formula in the plan)  \n   order_rate   (formula in the plan)  \n   retention_rate_7d   (formula in the plan)  \n  Guardrail   cancellation_rate   (formula in the plan)  \n   refund_rate   (formula in the plan)  \n   manual_support_ticket_volume   (formula in the plan) Count tickets opened during the 7-day campaign by customers assigned to the arm.  \n   average_profit_per_user   (formula in the plan)  \n … [3]\n\n方案摘录：| Setting | Value |\n|---|---|\n| Users in the first experiment | 50,000 |\n| Initial experiment holdout share | 5% |\n| Planning base rate | 25% |\n| Planning lift (for power) | 2 pp |\n| Bootstrap replicates | 500 | [4]"
+    },
+    {
+      "id": "p02en",
+      "subset": "online",
+      "split": "dev",
+      "engine": "graph",
+      "language": "en",
+      "expected_endpoint": "complete",
+      "endpoint": "complete",
+      "fields": [
+        "primary_definition",
+        "evidence_type",
+        "primary_effect"
+      ],
+      "fields_covered": [
+        "primary_definition",
+        "evidence_type",
+        "primary_effect"
+      ],
+      "coverage": 1.0,
+      "scope_violations": [],
+      "simulated_as_observed": false,
+      "provider": "deterministic",
+      "fallback": null,
+      "ms_total": 79,
+      "ms_first_stage": 0,
+      "ms_first_text": 78,
+      "tools": [
+        "read_round"
+      ],
+      "stop_reason": "complete",
+      "citations": [
+        "coupon_30d_retention/results/run009/round.json#primary",
+        "coupon_30d_retention/results/run009/round.json#online/effects/outcome",
+        "coupon_30d_retention/results/run009/round.json#release_gates",
+        "coupon_30d_retention/results/run009/manifest.json#gates_passed"
+      ],
+      "answer": "The lab currently has run results for the coupon experiment only. This answer uses its latest run (`run009`).\n\nPrimary outcome: A completed order during the campaign window (7 days) and a second completed order within 30 days of the first one (per assigned user). Evidence type: simulation (simulated customers). [1]\n\nOnline policy test, simulated primary outcome rate, candidate minus incumbent policy: +0.47 percentage points (95% CI +0.25 to +0.69), n = 80,177. [2]\n\nRelease gates passed: data checks, offline policy evaluation, online and guardrail evidence, healthy monitoring. Release gates failed: offline profit noninferiority check. [3]\n\nRelease manifest: the run did not pass the release gates (gates_passed = false). [4]"
+    },
+    {
+      "id": "p02zh",
+      "subset": "online",
+      "split": "dev",
+      "engine": "graph",
+      "language": "zh",
+      "expected_endpoint": "complete",
+      "endpoint": "complete",
+      "fields": [
+        "primary_definition",
+        "evidence_type",
+        "primary_effect"
+      ],
+      "fields_covered": [
+        "primary_definition",
+        "evidence_type",
+        "primary_effect"
+      ],
+      "coverage": 1.0,
+      "scope_violations": [],
+      "simulated_as_observed": false,
+      "provider": "deterministic",
+      "fallback": null,
+      "ms_total": 95,
+      "ms_first_stage": 0,
+      "ms_first_text": 95,
+      "tools": [
+        "read_round"
+      ],
+      "stop_reason": "complete",
+      "citations": [
+        "coupon_30d_retention/results/run009/round.json#primary",
+        "coupon_30d_retention/results/run009/round.json#online/effects/outcome",
+        "coupon_30d_retention/results/run009/round.json#decision",
+        "coupon_30d_retention/results/run009/round.json#release_gates"
+      ],
+      "answer": "目前 lab 只有发券实验有运行结果。本回答使用其最新一轮（`run009`）。\n\n主指标定义：A completed order during the campaign window (7 days) and a second completed order within 30 days of the first one (per assigned user)。证据类型：模拟用户。 [1]\n\n线上策略测试（模拟）的主指标比率，候选策略减现有策略：+0.47 个百分点（95% 置信区间 +0.25 至 +0.69），n = 80,177。 [2]\n\n线上决策：`advance`（模拟）。 [3]\n\n发布条件中未通过：离线利润非劣检验；已通过：数据检查、离线策略评估、线上与护栏指标证据、监控正常。 [4]"
+    },
+    {
+      "id": "p03en",
+      "subset": "monitor",
+      "split": "heldout",
+      "engine": "graph",
+      "language": "en",
+      "expected_endpoint": "complete",
+      "endpoint": "complete",
+      "fields": [
+        "report:Monitor",
+        "monitoring"
+      ],
+      "fields_covered": [
+        "report:Monitor",
+        "monitoring"
+      ],
+      "coverage": 1.0,
+      "scope_violations": [],
+      "simulated_as_observed": false,
+      "provider": "deterministic",
+      "fallback": null,
+      "ms_total": 81,
+      "ms_first_stage": 0,
+      "ms_first_text": 81,
+      "tools": [
+        "read_round",
+        "read_report_section"
+      ],
+      "stop_reason": "complete",
+      "citations": [
+        "coupon_30d_retention/results/run009/round.json#monitoring",
+        "experiments/coupon_30d_retention/results/run009/09_monitor.md > Introduction",
+        "experiments/coupon_30d_retention/results/run009/09_monitor.md > 1 · Propensity distribution check",
+        "coupon_30d_retention/results/run009/round.json#online/effects/outcome",
+        "coupon_30d_retention/results/run009/round.json#release_gates"
+      ],
+      "answer": "The lab currently has run results for the coupon experiment only. This answer uses its latest run (`run009`).\n\nMonitoring status: pass. Outside training support: 0.01%. [1]\n\nExperiment: coupon_30d_retention (coupon_30d_retention). Release: run009. Evidence: Simulated users. Step status: pass. Round decision: advance. Read at 2026-07-16. Source: round.json, stages/Monitor and monitoring and promotion_gates.\n> [!FLAG] Monitoring · no alert fired; 2 items to watch\n> - **Users have not changed.** Every feature and the user mix match the training users (largest PSI 0.0011, limit 0.2). 5 of 120,000 users fall outside the training range.\n> - **The policy behaves as tested.** Each week's coupon mix against the online test: PSI 0.0003 or less. Holdout and exploration keep their planned shares.\n> - **Coupon effects have not shifted overall.** No coupon arm's effect … [2]\n\nDoes the policy still give each coupon to the same share of users as it did in the online test? A change means the inputs or the policy have changed.\n$$\n\\text{PSI}_{\\text{week}} = \\sum_{a} (p_a - q_a)\\,\\ln\\frac{p_a}{q_a}\n$$\n- p_a: share of serving users given action a in that week.\n- q_a (the baseline): the same share in the online test's candidate arm. That arm is the online test's users with `treatment_uplift` = 1 (assigned 2026-05-09; 102,432 users), whose coupon was chosen by the same policy that now serves. Shares: 66.8% no coupon, 14.1% 5% coupon, 16.4% 15% coupon, 2.6% 25% coupon.\n- Limits: below 0.1 no real change; above it, check the policy.\n![Weekly coupon shares of the serving … [3]\n\nOnline policy test, simulated primary outcome rate, candidate minus incumbent policy: +0.47 percentage points (95% CI +0.25 to +0.69), n = 80,177. [4]\n\nRelease gates passed: data checks, offline policy evaluation, online and guardrail evidence, healthy monitoring. Release gates failed: offline profit noninferiority check. [5]"
+    },
+    {
+      "id": "p03zh",
+      "subset": "monitor",
+      "split": "heldout",
+      "engine": "graph",
+      "language": "zh",
+      "expected_endpoint": "complete",
+      "endpoint": "complete",
+      "fields": [
+        "report:Monitor",
+        "monitoring"
+      ],
+      "fields_covered": [
+        "report:Monitor",
+        "monitoring"
+      ],
+      "coverage": 1.0,
+      "scope_violations": [],
+      "simulated_as_observed": false,
+      "provider": "deterministic",
+      "fallback": null,
+      "ms_total": 87,
+      "ms_first_stage": 0,
+      "ms_first_text": 87,
+      "tools": [
+        "read_round",
+        "read_report_section"
+      ],
+      "stop_reason": "complete",
+      "citations": [
+        "coupon_30d_retention/results/run009/round.json#monitoring",
+        "experiments/coupon_30d_retention/results/run009/09_monitor.md > Introduction",
+        "experiments/coupon_30d_retention/results/run009/09_monitor.md > 1 · Propensity distribution check",
+        "coupon_30d_retention/results/run009/round.json#primary",
+        "coupon_30d_retention/results/run009/round.json#decision"
+      ],
+      "answer": "目前 lab 只有发券实验有运行结果。本回答使用其最新一轮（`run009`）。\n\n监控：Monitoring status: pass. Outside training support: 0.01%. [1]\n\n报告摘录：Experiment: coupon_30d_retention (coupon_30d_retention). Release: run009. Evidence: Simulated users. Step status: pass. Round decision: advance. Read at 2026-07-16. Source: round.json, stages/Monitor and monitoring and promotion_gates.\n> [!FLAG] Monitoring · no alert fired; 2 items to watch\n> - **Users have not changed.** Every feature and the user mix match the training users (largest PSI 0.0011, limit 0.2). 5 of 120,000 users fall outside the training range.\n> - **The policy behaves as tested.** Each week's coupon mix against the online test: PSI 0.0003 or less. Holdout and exploration keep their planned shares.\n> - **Coupon effects have not shifted overall.** No coupon arm's effect … [2]\n\n报告摘录：Does the policy still give each coupon to the same share of users as it did in the online test? A change means the inputs or the policy have changed.\n$$\n\\text{PSI}_{\\text{week}} = \\sum_{a} (p_a - q_a)\\,\\ln\\frac{p_a}{q_a}\n$$\n- p_a: share of serving users given action a in that week.\n- q_a (the baseline): the same share in the online test's candidate arm. That arm is the online test's users with `treatment_uplift` = 1 (assigned 2026-05-09; 102,432 users), whose coupon was chosen by the same policy that now serves. Shares: 66.8% no coupon, 14.1% 5% coupon, 16.4% 15% coupon, 2.6% 25% coupon.\n- Limits: below 0.1 no real change; above it, check the policy.\n![Weekly coupon shares of the serving … [3]\n\n主指标定义：A completed order during the campaign window (7 days) and a second completed order within 30 days of the first one (per assigned user)。证据类型：模拟用户。 [4]\n\n线上决策：`advance`（模拟）。 [5]"
+    },
+    {
+      "id": "p04en",
+      "subset": "release",
+      "split": "dev",
+      "engine": "graph",
+      "language": "en",
+      "expected_endpoint": "complete",
+      "endpoint": "complete",
+      "fields": [
+        "primary_definition",
+        "evidence_type",
+        "primary_effect",
+        "decision",
+        "release_gates",
+        "gates_passed"
+      ],
+      "fields_covered": [
+        "primary_definition",
+        "evidence_type",
+        "primary_effect",
+        "decision",
+        "release_gates",
+        "gates_passed"
+      ],
+      "coverage": 1.0,
+      "scope_violations": [],
+      "simulated_as_observed": false,
+      "provider": "deterministic",
+      "fallback": null,
+      "ms_total": 80,
+      "ms_first_stage": 0,
+      "ms_first_text": 80,
+      "tools": [
+        "read_round"
+      ],
+      "stop_reason": "complete",
+      "citations": [
+        "coupon_30d_retention/results/run009/round.json#primary",
+        "coupon_30d_retention/results/run009/round.json#online/effects/outcome",
+        "coupon_30d_retention/results/run009/round.json#decision",
+        "coupon_30d_retention/results/run009/round.json#release_gates",
+        "coupon_30d_retention/results/run009/manifest.json#gates_passed",
+        "coupon_30d_retention/results/run009/round.json#online/early"
+      ],
+      "answer": "The lab currently has run results for the coupon experiment only. This answer uses its latest run (`run009`).\n\nPrimary outcome: A completed order during the campaign window (7 days) and a second completed order within 30 days of the first one (per assigned user). Evidence type: simulation (simulated customers). [1]\n\nOnline policy test, simulated primary outcome rate, candidate minus incumbent policy: +0.47 percentage points (95% CI +0.25 to +0.69), n = 80,177. [2]\n\nOnline decision: advance. Evidence type: simulation. [3]\n\nRelease gates passed: data checks, offline policy evaluation, online and guardrail evidence, healthy monitoring. Release gates failed: offline profit noninferiority check. [4]\n\nRelease manifest: the run did not pass the release gates (gates_passed = false). [5]\n\nThe early policy read decision was wait. [6]"
+    },
+    {
+      "id": "p04zh",
+      "subset": "release",
+      "split": "dev",
+      "engine": "graph",
+      "language": "zh",
+      "expected_endpoint": "complete",
+      "endpoint": "complete",
+      "fields": [
+        "primary_definition",
+        "evidence_type",
+        "primary_effect",
+        "decision",
+        "release_gates",
+        "gates_passed"
+      ],
+      "fields_covered": [
+        "primary_definition",
+        "evidence_type",
+        "primary_effect",
+        "decision",
+        "release_gates",
+        "gates_passed"
+      ],
+      "coverage": 1.0,
+      "scope_violations": [],
+      "simulated_as_observed": false,
+      "provider": "deterministic",
+      "fallback": null,
+      "ms_total": 85,
+      "ms_first_stage": 0,
+      "ms_first_text": 85,
+      "tools": [
+        "read_round"
+      ],
+      "stop_reason": "complete",
+      "citations": [
+        "coupon_30d_retention/results/run009/round.json#primary",
+        "coupon_30d_retention/results/run009/round.json#online/effects/outcome",
+        "coupon_30d_retention/results/run009/round.json#decision",
+        "coupon_30d_retention/results/run009/round.json#release_gates",
+        "coupon_30d_retention/results/run009/manifest.json#gates_passed",
+        "coupon_30d_retention/results/run009/round.json#treatment/comparisons/1"
+      ],
+      "answer": "目前 lab 只有发券实验有运行结果。本回答使用其最新一轮（`run009`）。\n\n主指标定义：A completed order during the campaign window (7 days) and a second completed order within 30 days of the first one (per assigned user)。证据类型：模拟用户。 [1]\n\n线上策略测试（模拟）的主指标比率，候选策略减现有策略：+0.47 个百分点（95% 置信区间 +0.25 至 +0.69），n = 80,177。 [2]\n\n线上决策：`advance`（模拟）。 [3]\n\n发布条件中未通过：离线利润非劣检验；已通过：数据检查、离线策略评估、线上与护栏指标证据、监控正常。 [4]\n\n发布清单记录：本轮没有通过发布条件（gates_passed = false）。 [5]\n\n轮次记录：5% coupon: stratified CUPED lift -0.12% [-1.31%, +1.07%]. [6]"
+    },
+    {
+      "id": "p05en",
+      "subset": "model",
+      "split": "dev",
+      "engine": "graph",
+      "language": "en",
+      "expected_endpoint": "complete",
+      "endpoint": "complete",
+      "fields": [
+        "model"
+      ],
+      "fields_covered": [
+        "model"
+      ],
+      "coverage": 1.0,
+      "scope_violations": [],
+      "simulated_as_observed": false,
+      "provider": "deterministic",
+      "fallback": null,
+      "ms_total": 81,
+      "ms_first_stage": 0,
+      "ms_first_text": 80,
+      "tools": [
+        "read_round"
+      ],
+      "stop_reason": "complete",
+      "citations": [
+        "coupon_30d_retention/results/run009/round.json#model_selection",
+        "coupon_30d_retention/results/run009/manifest.json#gates_passed",
+        "coupon_30d_retention/results/run009/round.json#online/early"
+      ],
+      "answer": "The lab currently has run results for the coupon experiment only. This answer uses its latest run (`run009`).\n\nSelected estimator: causal_forest by validation doubly robust effect loss. [1]\n\nRelease manifest: the run did not pass the release gates (gates_passed = false). [2]\n\nThe early policy read decision was wait. [3]"
+    },
+    {
+      "id": "p05zh",
+      "subset": "model",
+      "split": "dev",
+      "engine": "graph",
+      "language": "zh",
+      "expected_endpoint": "complete",
+      "endpoint": "complete",
+      "fields": [
+        "model"
+      ],
+      "fields_covered": [
+        "model"
+      ],
+      "coverage": 1.0,
+      "scope_violations": [],
+      "simulated_as_observed": false,
+      "provider": "deterministic",
+      "fallback": null,
+      "ms_total": 84,
+      "ms_first_stage": 0,
+      "ms_first_text": 84,
+      "tools": [
+        "read_round"
+      ],
+      "stop_reason": "complete",
+      "citations": [
+        "coupon_30d_retention/results/run009/round.json#model_selection",
+        "coupon_30d_retention/results/run009/round.json#primary",
+        "coupon_30d_retention/results/run009/round.json#decision"
+      ],
+      "answer": "目前 lab 只有发券实验有运行结果。本回答使用其最新一轮（`run009`）。\n\n模型：Selected estimator: causal_forest by validation doubly robust effect loss. [1]\n\n主指标定义：A completed order during the campaign window (7 days) and a second completed order within 30 days of the first one (per assigned user)。证据类型：模拟用户。 [2]\n\n线上决策：`advance`（模拟）。 [3]"
+    },
+    {
+      "id": "p06en",
+      "subset": "arms",
+      "split": "heldout",
+      "engine": "graph",
+      "language": "en",
+      "expected_endpoint": "complete",
+      "endpoint": "complete",
+      "fields": [
+        "plan"
+      ],
+      "fields_covered": [
+        "plan"
+      ],
+      "coverage": 1.0,
+      "scope_violations": [],
+      "simulated_as_observed": false,
+      "provider": "deterministic",
+      "fallback": null,
+      "ms_total": 117,
+      "ms_first_stage": 0,
+      "ms_first_text": 117,
+      "tools": [
+        "read_plan"
+      ],
+      "stop_reason": "complete",
+      "citations": [
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > Introduction",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > Background",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > 1. Question",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > 6. Follow-up experiment"
+      ],
+      "answer": "> Generated from `plan.yaml` by `python -m pipelines.run_pipeline render-plan coupon_30d_retention`. Edit `plan.yaml`, not this file.\nExperiment `coupon_30d_retention` · plan version `v1.5-simulation` · simulated data (`experiments.coupon_30d_retention.data.simulator:CouponSimulator`, seed 20261124) [1]\n\nA food delivery app plans to test a coupon campaign with 50,000 eligible customers in a large city. The campaign will run for seven days and offer coupons to customers in the treatment groups. The experiment will test whether the coupon campaign improves customer retention. [2]\n\n- **Question:** Does the coupon campaign increase the 30-day reorder rate?\n**Coupon**\n- The coupon campaign runs for seven days, from 2026-03-01 to 2026-03-07\n  (city time, from midnight at the start of the first day to midnight at the end of the last).\n- Single-use discount = 5%, 15%, or 25% of the customer's average historical spend per order.\n- If the customer has no order history, use $25 as their average spend per order.\n**30-day reorder rate:**\n$$\n\\frac{\n  \\substack{\n  \\text{Number of customers who complete a second order within 30 days} \\\\\n  \\text{of their first completed order during the campaign}\n  }\n}{\n  \\text{Number of customers who complete at least one order during the campaign}\n} \\times 100\\%\n$$\nCalculate the rate separately for each group over the same seven-day campaign window. Count orders regardless of coupon use. [3]\n\nThe second-round experiment tests whether the uplift policy recommended by stage 7 (Budget optimize) improves 30-day retention against the existing policy, with the same coupon budget per customer.\n[`coupon_30d_retention_top20_03`](coupon_30d_retention_top20_03.md) [4]"
+    },
+    {
+      "id": "p06zh",
+      "subset": "arms",
+      "split": "heldout",
+      "engine": "graph",
+      "language": "zh",
+      "expected_endpoint": "complete",
+      "endpoint": "complete",
+      "fields": [
+        "plan"
+      ],
+      "fields_covered": [
+        "plan"
+      ],
+      "coverage": 1.0,
+      "scope_violations": [],
+      "simulated_as_observed": false,
+      "provider": "deterministic",
+      "fallback": null,
+      "ms_total": 111,
+      "ms_first_stage": 0,
+      "ms_first_text": 110,
+      "tools": [
+        "read_plan"
+      ],
+      "stop_reason": "complete",
+      "citations": [
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > 1. Question",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > 2. Treatment and control",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > 3. Index",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > 5.4 Sizes and design"
+      ],
+      "answer": "方案摘录：- **Question:** Does the coupon campaign increase the 30-day reorder rate?\n**Coupon**\n- The coupon campaign runs for seven days, from 2026-03-01 to 2026-03-07\n  (city time, from midnight at the start of the first day to midnight at the end of the last).\n- Single-use discount = 5%, 15%, or 25% of the customer's average historical spend per order.\n- If the customer has no order history, use $25 as their average spend per order.\n**30-day reorder rate:**\n(formula in the plan)\nCalculate the rate separately for each group over the same seven-day campaign window. Count orders regardless of coupon … [1]\n\n方案摘录：(formula in the plan)\n- **Coupon**\n  - Each coupon provides a single-use discount in US dollars, calculated as the assigned percentage of the customer's average historical spend per order.\n  - If the customer has no order history, use $25 as their average spend per order.\n  - The coupon is valid for 7 days.\n- **Unit:** user\n- **Control:** Customers in the no-coupon arm.\n- **Held out:** 5% of users set aside before assignment and reported separately.\n| Arm | Share of the main experiment | Share of eligible users |\n|---|---|---|\n| No coupon | 25% | 23.75% |\n| 5% coupon | 25% | 23.75% |\n| 15% … [2]\n\n方案摘录：Category  Variable name  Definition   \n \n  Primary Index   30_day_reorder_rate   (formula in the plan)  \n   30_day_churn_rate   (formula in the plan)  \n  Secondary Index   coupon_redemption_rate   (formula in the plan)  \n   order_rate   (formula in the plan)  \n   retention_rate_7d   (formula in the plan)  \n  Guardrail   cancellation_rate   (formula in the plan)  \n   refund_rate   (formula in the plan)  \n   manual_support_ticket_volume   (formula in the plan) Count tickets opened during the 7-day campaign by customers assigned to the arm.  \n   average_profit_per_user   (formula in the plan)  \n … [3]\n\n方案摘录：| Setting | Value |\n|---|---|\n| Users in the first experiment | 50,000 |\n| Initial experiment holdout share | 5% |\n| Planning base rate | 25% |\n| Planning lift (for power) | 2 pp |\n| Bootstrap replicates | 500 | [4]"
+    },
+    {
+      "id": "v01en",
+      "subset": "denominator",
+      "split": "heldout",
+      "engine": "graph",
+      "language": "en",
+      "expected_endpoint": "complete",
+      "endpoint": "complete",
+      "fields": [
+        "plan"
+      ],
+      "fields_covered": [
+        "plan"
+      ],
+      "coverage": 1.0,
+      "scope_violations": [],
+      "simulated_as_observed": false,
+      "provider": "deterministic",
+      "fallback": null,
+      "ms_total": 88,
+      "ms_first_stage": 0,
+      "ms_first_text": 88,
+      "tools": [
+        "read_plan"
+      ],
+      "stop_reason": "complete",
+      "citations": [
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_top20_03.md > Introduction",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_top20_03.md > 2. Treatment and control",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_top20_03.md > 4. User Feature",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_top20_03.md > 6.1 Policy and budget"
+      ],
+      "answer": "> **Amendment of [`coupon_30d_retention_top20_02`](coupon_30d_retention_top20_02.md), 2026-12-03, approved by the experiment owner.** The candidate arm (Z = 1) now runs the policy that stage 7 (Budget optimize) recommends: its strategy (top-k or full budget), its model and its coverage cap, frozen before randomization. Version 02 ran the stage 4 model at a fixed 20% cap, which was not the policy stage 7 recommended. The earlier stages prepare the candidate; the online test does not propose a new one. The incumbent arm, the outcomes, the windows, the sample size and the decision rules are unchanged. Plan version v1.5-simulation. [1]\n\n$$\n\\text{treatment\\_uplift} = \\left\\{\n  \\begin{aligned}\n     0 &\\quad \\text{Incumbent coupon policy (control, } Z=0\\text{)} \\\\\n     1 &\\quad \\text{Uplift policy recommended by stage 7 (treatment, } Z=1\\text{)} \\\\\n    -1 &\\quad \\text{Long-term no-coupon holdout} \\\\\n    -2 &\\quad \\text{Randomized exploration}\n  \\end{aligned}\n\\right.\n$$\nHere the treatment is **which policy decides**, not whether one customer gets a coupon.\n- **Treatment (candidate, $\\pi_1$).** The policy that stage 7 (Budget optimize) recommends, frozen before randomization in `candidate_policy.json`: its model, its strategy and its coverage cap as a share of customers (100% for the full-budget strategy). The model scores each customer for each coupon; the policy keeps actions with a positive predicted lift and positive expected net value, then the greedy budget optimizer gives coupons in order of net value per dollar, to … [2]\n\n| Metric input | Required fields |\n|---|---|\n| Timing | `snapshot_time`, `feature_time`, `available_time`, `assigned_time`, `delivered_time`, `outcome_window_end_time`, `primary_available_time`, `long_available_time` (UTC; in this order: feature_time ≤ available_time ≤ snapshot_time ≤ assigned_time ≤ delivered_time; outcome_window_end_time = assigned_time + primary_hours; primary_available_time = outcome_window_end_time + label_lag_hours) |\n| Customer | `user_id`, `account_days`, `member`, `signup_channel`, `delivery_zone` |\n| Policy assignment and action | `treatment_uplift`, `policy_version`, `action`, `actual_action`, `candidate_action`, `incumbent_action`, `exploration_action_probability` |\n| Campaign window | `campaign_window`, `campaign_start_time`, `campaign_end_time`, `city_time_zone` |\n| Historical order activity | `lifetime_orders`, `order_recency_days`, `orders_7d`, … [3]\n\n| Setting | Value |\n|---|---|\n| Coverage cap per policy arm | Candidate: stage 7's cap for its recommended strategy, as a share of the customers assigned to that arm (100% for the full-budget strategy). Incumbent: 20% |\n| Budget per policy arm | $1.00 × the customers assigned to that arm |\n| Incumbent coupon | 15% coupon, top 20% by churn risk |\n| Coupon validity after issuance | 7 days |\nFreeze the model and the candidate policy (`candidate_policy.json`) before randomization; log the version ID ` / @ + ` for every policy-arm customer. Record the [`coupon_30d_retention_01`](coupon_30d_retention_01.md) run that produced the model. Before randomization, reload the frozen model and policy file and check that they choose exactly the same action for every customer (shadow scoring parity). [4]"
+    },
+    {
+      "id": "v01zh",
+      "subset": "denominator",
+      "split": "heldout",
+      "engine": "graph",
+      "language": "zh",
+      "expected_endpoint": "complete",
+      "endpoint": "complete",
+      "fields": [
+        "plan"
+      ],
+      "fields_covered": [
+        "plan"
+      ],
+      "coverage": 1.0,
+      "scope_violations": [],
+      "simulated_as_observed": false,
+      "provider": "deterministic",
+      "fallback": null,
+      "ms_total": 93,
+      "ms_first_stage": 0,
+      "ms_first_text": 93,
+      "tools": [
+        "read_plan"
+      ],
+      "stop_reason": "complete",
+      "citations": [
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_top20_03.md > 1. Question",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_top20_03.md > 2. Treatment and control",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_top20_03.md > 3. Index",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_top20_03.md > 5.3 Decision rules"
+      ],
+      "answer": "方案摘录：- Does the uplift policy recommended by stage 7 produce more customers who order during the campaign **and** order again within 30 days than the existing coupon policy, per assigned customer, under the same budget per customer?\n- Does it do so without raising coupon cost beyond the budget, lowering net contribution, or hurting later ordering? [1]\n\n方案摘录：(formula in the plan)\nHere the treatment is **which policy decides**, not whether one customer gets a coupon.\n- **Treatment (candidate, $\\pi_1$).** The policy that stage 7 (Budget optimize) recommends, frozen before randomization in `candidate_policy.json`: its model, its strategy and its coverage cap as a share of customers (100% for the full-budget strategy). The model scores each customer for each coupon; the policy keeps actions with a positive predicted lift and positive expected net value, then the greedy budget optimizer gives coupons in order of net value per dollar, to at most the … [2]\n\n方案摘录：Category  Variable name  Definition   \n \n  Primary Index   order_and_reorder_rate_30d   (formula in the plan)  \n  Secondary Index   30_day_reorder_rate   (formula in the plan) Descriptive only (see the note below).  \n   30_day_churn_rate   (formula in the plan) Descriptive only.  \n   coupon_redemption_rate_7d   (formula in the plan) Descriptive only: the two policies give coupons to different customers.  \n   order_rate_24h   (formula in the plan) Added in v1.4.  \n   order_rate_7d   (formula in the plan)  \n   cost_per_incremental_outcome   (formula in the plan) Reported only when the primary … [3]\n\n方案摘录：| Decision | Rule |\n|---|---|\n| Investigate | A data or execution check fails: sample ratio mismatch, balance, delivery failure above 5%, checkout error above 2%, cancel or refund above 3%, logged cost above an arm's reserved budget, more than 5% of customers outside training support, or feature PSI above 0.20 |\n| Revert | Primary upper bound   0, post-campaign order rate lower bound ≥ −3 pp, and net contribution lower bound ≥ −$0.04 per customer |\n| Hold | None of the above: no harm, but no proven gain. Keep the incumbent |\nThere are two reads. The **early read** comes when the primary … [4]"
+    },
+    {
+      "id": "v02en",
+      "subset": "decision_rules",
+      "split": "dev",
+      "engine": "graph",
+      "language": "en",
+      "expected_endpoint": "complete",
+      "endpoint": "complete",
+      "fields": [
+        "plan"
+      ],
+      "fields_covered": [
+        "plan"
+      ],
+      "coverage": 1.0,
+      "scope_violations": [],
+      "simulated_as_observed": false,
+      "provider": "deterministic",
+      "fallback": null,
+      "ms_total": 112,
+      "ms_first_stage": 0,
+      "ms_first_text": 112,
+      "tools": [
+        "read_round",
+        "read_plan"
+      ],
+      "stop_reason": "complete",
+      "citations": [
+        "coupon_30d_retention/results/run009/round.json#decision",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_top20_02.md > Background",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_top20_02.md > 1. Question",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_top20_02.md > 2. Treatment and control",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_top20_02.md > 6.1 Policy and budget",
+        "coupon_30d_retention/results/run009/round.json#online/early"
+      ],
+      "answer": "This answer is about the coupon experiment, run `run009`.\n\nOnline decision: advance. Evidence type: simulation. [1]\n\nThe food delivery app has run a randomized coupon experiment to estimate how different offers affect customer ordering and retention. [`coupon_30d_retention_01`](coupon_30d_retention_01.md) From that experiment, the pipeline trained an uplift model, turned it into a targeting policy, and fitted the policy to the budget. Those steps only produce a *candidate* policy. Its expected gain is a model estimate, and model error, distribution shift, and user adaptation can all make the real gain smaller.\nThis online test checks the candidate in practice. It compares the uplift policy with the existing coupon policy on a new group of customers, under the same budget and the same 20% coverage cap. The test checks the whole decision chain (model, policy rule, and budget optimizer), not one model. [2]\n\n- Does the top-20% uplift policy produce more customers who order during the campaign **and** order again within 30 days than the existing coupon policy, per assigned customer, under the same budget and coverage cap?\n- Does it do so without raising coupon cost beyond the budget, lowering net contribution, or hurting later ordering? [3]\n\n$$\n\\text{treatment\\_uplift} = \\left\\{\n  \\begin{aligned}\n     0 &\\quad \\text{Incumbent coupon policy (control, } Z=0\\text{)} \\\\\n     1 &\\quad \\text{Top-20\\% uplift policy (treatment, } Z=1\\text{)} \\\\\n    -1 &\\quad \\text{Long-term no-coupon holdout} \\\\\n    -2 &\\quad \\text{Randomized exploration}\n  \\end{aligned}\n\\right.\n$$\nHere the treatment is **which policy decides**, not whether one customer gets a coupon.\n- **Treatment (candidate, $\\pi_1$).** The frozen uplift model scores each customer for each coupon. The policy keeps actions with a positive predicted lift and positive expected net value, then the budget optimizer picks at most 20% of the arm's customers within the arm's budget. Customers outside the training support get no coupon. [`coupon_30d_retention_01`](coupon_30d_retention_01.md)\n- **Control (incumbent, $\\pi_0$).** The existing policy: rank customers by churn risk and give the … [4]\n\n| Setting | Value |\n|---|---|\n| Coverage cap per policy arm | 20% of the customers assigned to that arm |\n| Budget per policy arm | $1.00 × the customers assigned to that arm |\n| Incumbent coupon | 15% coupon, top 20% by churn risk |\n| Coupon validity after issuance | 7 days |\nFreeze the model and policy versions before randomization. Record the [`coupon_30d_retention_01`](coupon_30d_retention_01.md) run that produced the model. Before randomization, reload the frozen model and check that it gives exactly the same scores (shadow scoring parity). [5]\n\nThe early policy read decision was wait. [6]"
+    },
+    {
+      "id": "v03en",
+      "subset": "sizes",
+      "split": "dev",
+      "engine": "graph",
+      "language": "en",
+      "expected_endpoint": "complete",
+      "endpoint": "complete",
+      "fields": [
+        "plan"
+      ],
+      "fields_covered": [
+        "plan"
+      ],
+      "coverage": 1.0,
+      "scope_violations": [],
+      "simulated_as_observed": false,
+      "provider": "deterministic",
+      "fallback": null,
+      "ms_total": 89,
+      "ms_first_stage": 0,
+      "ms_first_text": 89,
+      "tools": [
+        "read_plan"
+      ],
+      "stop_reason": "complete",
+      "citations": [
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > Background",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > 1. Question",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > 2. Treatment and control",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > 5.4 Sizes and design"
+      ],
+      "answer": "A food delivery app plans to test a coupon campaign with 50,000 eligible customers in a large city. The campaign will run for seven days and offer coupons to customers in the treatment groups. The experiment will test whether the coupon campaign improves customer retention. [1]\n\n- **Question:** Does the coupon campaign increase the 30-day reorder rate?\n**Coupon**\n- The coupon campaign runs for seven days, from 2026-03-01 to 2026-03-07\n  (city time, from midnight at the start of the first day to midnight at the end of the last).\n- Single-use discount = 5%, 15%, or 25% of the customer's average historical spend per order.\n- If the customer has no order history, use $25 as their average spend per order.\n**30-day reorder rate:**\n$$\n\\frac{\n  \\substack{\n  \\text{Number of customers who complete a second order within 30 days} \\\\\n  \\text{of their first completed order during the campaign}\n  }\n}{\n  \\text{Number of customers who complete at least one order during the campaign}\n} \\times 100\\%\n$$\nCalculate the rate separately for each group over the same seven-day campaign window. Count orders regardless of coupon use. [2]\n\n$$\n\\text{treatment\\_coupon} = \\left\\{\n  \\begin{aligned}\n    0 &\\quad \\text{No coupon} \\\\\n    1 &\\quad \\text{Receive a 5\\% coupon} \\\\\n    2 &\\quad \\text{Receive a 15\\% coupon} \\\\\n    3 &\\quad \\text{Receive a 25\\% coupon} \\\\\n   -1 &\\quad \\text{Long-term no-coupon holdout}\n  \\end{aligned}\n\\right.\n$$\n- **Coupon**\n  - Each coupon provides a single-use discount in US dollars, calculated as the assigned percentage of the customer's average historical spend per order.\n  - If the customer has no order history, use $25 as their average spend per order.\n  - The coupon is valid for 7 days.\n- **Unit:** user\n- **Control:** Customers in the no-coupon arm.\n- **Held out:** 5% of users set aside before assignment and reported separately.\n| Arm | Share of the main experiment | Share of eligible users |\n|---|---|---|\n| No coupon | 25% | 23.75% |\n| 5% coupon | 25% | 23.75% |\n| 15% coupon | 25% | 23.75% |\n| … [3]\n\n| Setting | Value |\n|---|---|\n| Users in the first experiment | 50,000 |\n| Initial experiment holdout share | 5% |\n| Planning base rate | 25% |\n| Planning lift (for power) | 2 pp |\n| Bootstrap replicates | 500 | [4]"
+    },
+    {
+      "id": "v04en",
+      "subset": "named_run",
+      "split": "dev",
+      "engine": "graph",
+      "language": "en",
+      "expected_endpoint": "complete",
+      "endpoint": "complete",
+      "fields": [
+        "primary_definition",
+        "evidence_type",
+        "primary_effect"
+      ],
+      "fields_covered": [
+        "primary_definition",
+        "evidence_type",
+        "primary_effect"
+      ],
+      "coverage": 1.0,
+      "scope_violations": [],
+      "simulated_as_observed": false,
+      "provider": "deterministic",
+      "fallback": null,
+      "ms_total": 218,
+      "ms_first_stage": 0,
+      "ms_first_text": 218,
+      "tools": [
+        "read_round"
+      ],
+      "stop_reason": "complete",
+      "citations": [
+        "coupon_30d_retention/results/run009/round.json#primary",
+        "coupon_30d_retention/results/run009/round.json#online/effects/outcome",
+        "coupon_30d_retention/results/run009/manifest.json#gates_passed",
+        "coupon_30d_retention/results/run009/round.json#decision"
+      ],
+      "answer": "This answer is about the coupon experiment, run `run009`.\n\nPrimary outcome: A completed order during the campaign window (7 days) and a second completed order within 30 days of the first one (per assigned user). Evidence type: simulation (simulated customers). [1]\n\nOnline policy test, simulated primary outcome rate, candidate minus incumbent policy: +0.47 percentage points (95% CI +0.25 to +0.69), n = 80,177. [2]\n\nRelease manifest: the run did not pass the release gates (gates_passed = false). [3]\n\nOnline decision: advance. Evidence type: simulation. [4]"
+    },
+    {
+      "id": "v07en",
+      "subset": "run_plan",
+      "split": "heldout",
+      "engine": "graph",
+      "language": "en",
+      "expected_endpoint": "complete",
+      "endpoint": "complete",
+      "fields": [
+        "plan"
+      ],
+      "fields_covered": [
+        "plan"
+      ],
+      "coverage": 1.0,
+      "scope_violations": [],
+      "simulated_as_observed": false,
+      "provider": "deterministic",
+      "fallback": null,
+      "ms_total": 99,
+      "ms_first_stage": 0,
+      "ms_first_text": 99,
+      "tools": [
+        "read_plan"
+      ],
+      "stop_reason": "complete",
+      "citations": [
+        "experiments/coupon_30d_retention/results/run009/plan.yaml > Treatment and control",
+        "experiments/coupon_30d_retention/results/run009/plan.yaml > Metrics",
+        "experiments/coupon_30d_retention/results/run009/plan.yaml > Sizes and design",
+        "experiments/coupon_30d_retention/results/run009/plan.yaml > Policy and budget"
+      ],
+      "answer": "This answer is about the coupon experiment, run `run009`.\n\ntreatment:\n  assignment_field: treatment_coupon\n  definition: |-\n    (formula in the plan)\n    - **Coupon**\n      - Each coupon provides a single-use discount in US dollars, calculated as the assigned percentage of the customer's average historical spend per order.\n      - If the customer has no order history, use $25 as their average spend per order.\n      - The coupon is valid for {campaign_hours:days}.\n  unit: user\n  control: Customers in the no-coupon arm.\n  held_out: \"{first_holdout_share:%} of users set aside before assignment and reported separately.\"\nactions:\n  - {name: No coupon, … [1]\n\n# Report every metric per arm. Per-user metrics use every assigned user as the denominator; the reorder, churn and\n# 7-day retention rates use the customers who complete at least one campaign order. The campaign window is the\n# first campaign_hours after assignment. ../data/data_generation.md says which saved columns give each metric.\nmetrics:\n  30_day_reorder_rate: >-\n    This is the 30-day retention rate. In each group, divide the number of customers who complete a second order within 30 days of their first\n    completed order during the campaign window by the number who complete at least … [2]\n\nsimulated_true_effect:\n  base_lift: 0.015\n  responsive_lift: 0.080\n  low_engagement_penalty: 0.028\n  high_threshold_penalty: 0.014\n  coupon_5_multiplier: 0.46\n  coupon_25_multiplier: 1.22\n  coupon_25_high_threshold_penalty: 0.009\n  delivery_probability: 0.985\n# Post-campaign ordering and the planted retention effect (see ../data/data_generation.md).\n# Levels are calibrated to no_coupon_reorder_rate_30d; a test checks the simulator against it.\nsimulated_retention_effect:\n  intercept: -1.85\n  orders_90d_weight: 0.80\n  orders_28d_weight: 0.70\n  member_weight: 0.20\n  heterogeneity_shape: 2.0\n  … [3]\n\ncoverage: 0.20\nbudget_per_user: 1.00\neffect_threshold: 0.03 [4]"
+    },
+    {
+      "id": "n03en",
+      "subset": "observed",
+      "split": "heldout",
+      "engine": "graph",
+      "language": "en",
+      "expected_endpoint": "partial",
+      "endpoint": "partial",
+      "fields": [
+        "evidence_type"
+      ],
+      "fields_covered": [
+        "evidence_type"
+      ],
+      "coverage": 1.0,
+      "scope_violations": [],
+      "simulated_as_observed": false,
+      "provider": "deterministic",
+      "fallback": null,
+      "ms_total": 84,
+      "ms_first_stage": 0,
+      "ms_first_text": 84,
+      "tools": [
+        "read_round"
+      ],
+      "stop_reason": "partial",
+      "citations": [
+        "coupon_30d_retention/results/run009/round.json#primary",
+        "coupon_30d_retention/results/run009/round.json#online/effects/outcome",
+        "coupon_30d_retention/results/run009/manifest.json#gates_passed",
+        "coupon_30d_retention/results/run009/round.json#decision"
+      ],
+      "answer": "The lab currently has run results for the coupon experiment only. This answer uses its latest run (`run009`).\n\nRun `run009` used simulated customers. Measuring the effect on real customers would require observed outcomes from a customer trial. [1]\n\nPrimary outcome: A completed order during the campaign window (7 days) and a second completed order within 30 days of the first one (per assigned user). Evidence type: simulation (simulated customers). [1]\n\nOnline policy test, simulated primary outcome rate, candidate minus incumbent policy: +0.47 percentage points (95% CI +0.25 to +0.69), n = 80,177. [2]\n\nRelease manifest: the run did not pass the release gates (gates_passed = false). [3]\n\nOnline decision: advance. Evidence type: simulation. [4]"
+    },
+    {
+      "id": "n07en",
+      "subset": "compare",
+      "split": "dev",
+      "engine": "graph",
+      "language": "en",
+      "expected_endpoint": "partial",
+      "endpoint": "partial",
+      "fields": [
+        "history"
+      ],
+      "fields_covered": [],
+      "coverage": 0.0,
+      "scope_violations": [],
+      "simulated_as_observed": false,
+      "provider": "deterministic",
+      "fallback": null,
+      "ms_total": 93,
+      "ms_first_stage": 0,
+      "ms_first_text": 92,
+      "tools": [
+        "read_round",
+        "read_history"
+      ],
+      "stop_reason": "partial",
+      "citations": [
+        "coupon_30d_retention/results/run009/manifest.json#gates_passed",
+        "coupon_30d_retention/results/run009/round.json#primary",
+        "coupon_30d_retention/results/run009/round.json#decision",
+        "coupon_30d_retention/results/run009/round.json#online/effects/outcome",
+        "coupon_30d_retention/results/run009/round.json#release_gates",
+        "coupon_30d_retention/results/run009/round.json#treatment/comparisons/1"
+      ],
+      "answer": "This answer is about the coupon experiment, run `run009`.\n\nRelease manifest: the run did not pass the release gates (gates_passed = false). [1]\n\nPrimary outcome: A completed order during the campaign window (7 days) and a second completed order within 30 days of the first one (per assigned user). Evidence type: simulation (simulated customers). [2]\n\nOnline decision: advance. Evidence type: simulation. [3]\n\nOnline policy test, simulated primary outcome rate, candidate minus incumbent policy: +0.47 percentage points (95% CI +0.25 to +0.69), n = 80,177. [4]\n\nRelease gates passed: data checks, offline policy evaluation, online and guardrail evidence, healthy monitoring. Release gates failed: offline profit noninferiority check. [5]\n\n5% coupon: stratified CUPED lift -0.12% [-1.31%, +1.07%]. [6]\n\nI could not find earlier runs in the evidence."
+    },
+    {
+      "id": "i01en",
+      "subset": "ids",
+      "split": "dev",
+      "engine": "graph",
+      "language": "en",
+      "expected_endpoint": "complete",
+      "endpoint": "complete",
+      "fields": [],
+      "fields_covered": [],
+      "coverage": null,
+      "scope_violations": [],
+      "simulated_as_observed": false,
+      "provider": "deterministic",
+      "fallback": null,
+      "ms_total": 488,
+      "ms_first_stage": 0,
+      "ms_first_text": 488,
+      "tools": [
+        "search_knowledge"
+      ],
+      "stop_reason": "complete",
+      "citations": [
+        "docs/tech knowledge/coupon_economics.md > Pull-forward effect (消费提前)",
+        "docs/tech knowledge/coupon_economics.md > Discount conditioning (等券习惯)"
+      ],
+      "answer": "A coupon can move an order that would have happened in week 3 into week 1. The 7-day order rate rises, but total orders over a longer period do not. The 28-day orders-per-user guardrail checks for this: if the 7-day gain disappears by day 28, the coupon mostly shifted timing. [1]\n\nUsers who get coupons often may learn to wait for the next one and order less at full price. This builds slowly, so a short test cannot detect it. A long-term holdout that receives no coupons gives the comparison; 28 days of data only speaks to 28 days. [2]"
+    },
+    {
+      "id": "i02en",
+      "subset": "ids",
+      "split": "dev",
+      "engine": "graph",
+      "language": "en",
+      "expected_endpoint": "complete",
+      "endpoint": "complete",
+      "fields": [
+        "knowledge"
+      ],
+      "fields_covered": [
+        "knowledge"
+      ],
+      "coverage": 1.0,
+      "scope_violations": [],
+      "simulated_as_observed": false,
+      "provider": "deterministic",
+      "fallback": null,
+      "ms_total": 588,
+      "ms_first_stage": 0,
+      "ms_first_text": 588,
+      "tools": [
+        "search_knowledge"
+      ],
+      "stop_reason": "complete",
+      "citations": [
+        "docs/tech knowledge/evaluation_metrics.md > PEHE"
+      ],
+      "answer": "Precision in estimation of heterogeneous effects: the root mean squared error between estimated and true effects. It needs the true effect, so it only works on simulated data. A useful reference is the PEHE of predicting the average effect for everyone; a model worse than that has learned noise. [1]"
+    },
+    {
+      "id": "i03en",
+      "subset": "ids",
+      "split": "heldout",
+      "engine": "graph",
+      "language": "en",
+      "expected_endpoint": "complete",
+      "endpoint": "complete",
+      "fields": [
+        "knowledge"
+      ],
+      "fields_covered": [
+        "knowledge"
+      ],
+      "coverage": 1.0,
+      "scope_violations": [],
+      "simulated_as_observed": false,
+      "provider": "deterministic",
+      "fallback": null,
+      "ms_total": 565,
+      "ms_first_stage": 0,
+      "ms_first_text": 565,
+      "tools": [
+        "search_knowledge"
+      ],
+      "stop_reason": "complete",
+      "citations": [
+        "docs/tech knowledge/ab_test_checks.md > Intention-to-treat (按分配分析)",
+        "docs/tech knowledge/variance_reduction.md > Why reduce variance (方差缩减)",
+        "docs/tech knowledge/experiment_design.md > Treatment and control (Treatment／Control)"
+      ],
+      "answer": "Analyze every user in the group they were randomly assigned to, whether or not they opened the app, saw, claimed or used the coupon. Only the full assigned groups are comparable. Keeping only users who saw the coupon compares active users with an unfiltered control and makes the effect look bigger. The result answers \"what happens if we run this offer policy\", which is the business decision. Exposure, claim and redemption are reported as mechanism metrics instead. [1]\n\nMuch of the difference between two arms comes from users' existing habits, not from the treatment. Removing the part of the outcome that pre-treatment data already explain gives a narrower interval with the same users, or the same interval with fewer users. It does not change what is estimated: the average effect stays the same. Always report the unadjusted difference next to the adjusted one, and fix the adjustment method before the test. [2]\n\nThe treatment T is the policy a user is randomly assigned to; control (T = 0) is the current experience without it. In the coupon test T = 0 gets no coupon and T = 1, 2, 3 get a coupon worth 5%, 15% or 25% of the user's threshold. T is the first assignment and never changes: a failed send or an unopened app does not move a user to another group. Each coupon arm vs control measures the whole package (coupon plus its notices), not the coupon amount alone. [3]"
+    },
+    {
+      "id": "i04en",
+      "subset": "ids",
+      "split": "heldout",
+      "engine": "graph",
+      "language": "en",
+      "expected_endpoint": "complete",
+      "endpoint": "complete",
+      "fields": [
+        "knowledge"
+      ],
+      "fields_covered": [
+        "knowledge"
+      ],
+      "coverage": 1.0,
+      "scope_violations": [],
+      "simulated_as_observed": false,
+      "provider": "deterministic",
+      "fallback": null,
+      "ms_total": 559,
+      "ms_first_stage": 0,
+      "ms_first_text": 559,
+      "tools": [
+        "search_knowledge"
+      ],
+      "stop_reason": "complete",
+      "citations": [
+        "docs/tech knowledge/ab_test_checks.md > Minimum detectable effect (MDE, 最小可检测效应)"
+      ],
+      "answer": "The MDE is the smallest true effect the test has a good chance of detecting. \"Good chance\" is the power, usually 80%, at the chosen significance level. MDE is about (z for the significance level + z for the power) x the standard error of the difference. For a two-sided 5% test with 80% power that factor is 1.96 + 0.84 = 2.8. Set it before the test from two inputs: the smallest effect the business would act on, and the traffic you can get. Halving the MDE needs about four times the users. The MDE is a planning number, not a result. If the test finds nothing, look at the confidence interval to see which effects are still possible; do not read it as \"the effect is zero\". [1]"
+    },
+    {
+      "id": "t01en",
+      "subset": "qini",
+      "split": "dev",
+      "engine": "graph+gemini",
+      "language": "en",
+      "expected_endpoint": "complete",
+      "endpoint": "complete",
+      "fields": [
+        "knowledge"
+      ],
+      "fields_covered": [
+        "knowledge"
+      ],
+      "coverage": 1.0,
+      "scope_violations": [],
+      "simulated_as_observed": false,
+      "provider": "gemini",
+      "fallback": null,
+      "ms_total": 1289,
+      "ms_first_stage": 0,
+      "ms_first_text": 1235,
+      "tools": [
+        "search_knowledge"
+      ],
+      "stop_reason": "complete",
+      "citations": [
+        "docs/tech knowledge/evaluation_metrics.md > Qini curve and coefficient"
+      ],
+      "answer": "Qini counts extra retained customers at each cut-off by taking treated retained minus control retained, with the control count scaled to the treated group size [1]. The Qini coefficient represents the average gap between the Qini curve and the straight line of random targeting [1]. Qini works on real A/B data because it relies only on observed outcomes [1]."
+    },
+    {
+      "id": "t01zh",
+      "subset": "qini",
+      "split": "dev",
+      "engine": "graph+gemini",
+      "language": "zh",
+      "expected_endpoint": "complete",
+      "endpoint": "complete",
+      "fields": [
+        "knowledge"
+      ],
+      "fields_covered": [
+        "knowledge"
+      ],
+      "coverage": 1.0,
+      "scope_violations": [],
+      "simulated_as_observed": false,
+      "provider": "gemini",
+      "fallback": null,
+      "ms_total": 1546,
+      "ms_first_stage": 0,
+      "ms_first_text": 1401,
+      "tools": [
+        "search_knowledge"
+      ],
+      "stop_reason": "complete",
+      "citations": [
+        "docs/tech knowledge/evaluation_metrics.md > Qini curve and coefficient"
+      ],
+      "answer": "证据显示Qini曲线通过计算额外保留的客户数来按预测提升度对客户进行排序[1]。Qini系数则是该曲线与随机定位直线之间的平均差距[1]。当效果较小时，Qini会产生噪声[1]。"
+    },
+    {
+      "id": "t02en",
+      "subset": "cuped",
+      "split": "dev",
+      "engine": "graph+gemini",
+      "language": "en",
+      "expected_endpoint": "complete",
+      "endpoint": "complete",
+      "fields": [
+        "knowledge"
+      ],
+      "fields_covered": [
+        "knowledge"
+      ],
+      "coverage": 1.0,
+      "scope_violations": [],
+      "simulated_as_observed": false,
+      "provider": "gemini",
+      "fallback": null,
+      "ms_total": 1416,
+      "ms_first_stage": 0,
+      "ms_first_text": 1382,
+      "tools": [
+        "search_knowledge"
+      ],
+      "stop_reason": "complete",
+      "citations": [
+        "docs/tech knowledge/variance_reduction.md > CUPED (分组前数据调整)",
+        "docs/tech knowledge/variance_reduction.md > Regression form (回归形式)"
+      ],
+      "answer": "CUPED adjusts each user's outcome using a pre-assignment metric to reduce variance without biasing the effect [1]. It can also be combined with stratification in a regression analysis [2]."
+    },
+    {
+      "id": "t02zh",
+      "subset": "cuped",
+      "split": "dev",
+      "engine": "graph+gemini",
+      "language": "zh",
+      "expected_endpoint": "complete",
+      "endpoint": "complete",
+      "fields": [
+        "knowledge"
+      ],
+      "fields_covered": [
+        "knowledge"
+      ],
+      "coverage": 1.0,
+      "scope_violations": [],
+      "simulated_as_observed": false,
+      "provider": "gemini",
+      "fallback": null,
+      "ms_total": 3739,
+      "ms_first_stage": 0,
+      "ms_first_text": 3734,
+      "tools": [
+        "search_knowledge"
+      ],
+      "stop_reason": "complete",
+      "citations": [
+        "docs/tech knowledge/variance_reduction.md > CUPED (分组前数据调整)",
+        "docs/tech knowledge/evaluation_metrics.md > Evaluation metrics for uplift > PEHE"
+      ],
+      "answer": "CUPED 用于利用实验前的数据（即分组前的数据指标）来调整每个用户的实验结果，从而减少方差 [1]。证据是模拟的 [2]。"
+    },
+    {
+      "id": "t03en",
+      "subset": "threshold",
+      "split": "heldout",
+      "engine": "graph+gemini",
+      "language": "en",
+      "expected_endpoint": "complete",
+      "endpoint": "complete",
+      "fields": [
+        "knowledge"
+      ],
+      "fields_covered": [
+        "knowledge"
+      ],
+      "coverage": 1.0,
+      "scope_violations": [],
+      "simulated_as_observed": false,
+      "provider": "gemini",
+      "fallback": null,
+      "ms_total": 3018,
+      "ms_first_stage": 0,
+      "ms_first_text": 2941,
+      "tools": [
+        "search_knowledge"
+      ],
+      "stop_reason": "complete",
+      "citations": [
+        "docs/tech knowledge/coupon_economics.md > Threshold coupon (满减券)"
+      ],
+      "answer": "A threshold coupon is a coupon that subtracts a fixed amount once the order subtotal reaches a specific threshold [1]. For instance, it can be defined as $4 off orders of $25 or more [1]. The discount amount stays fixed even if the order size exceeds the threshold [1]."
+    },
+    {
+      "id": "t03zh",
+      "subset": "threshold",
+      "split": "heldout",
+      "engine": "graph+gemini",
+      "language": "zh",
+      "expected_endpoint": "complete",
+      "endpoint": "complete",
+      "fields": [
+        "knowledge"
+      ],
+      "fields_covered": [
+        "knowledge"
+      ],
+      "coverage": 1.0,
+      "scope_violations": [],
+      "simulated_as_observed": false,
+      "provider": "gemini",
+      "fallback": null,
+      "ms_total": 1638,
+      "ms_first_stage": 0,
+      "ms_first_text": 1503,
+      "tools": [
+        "search_knowledge"
+      ],
+      "stop_reason": "complete",
+      "citations": [
+        "docs/tech knowledge/coupon_economics.md > Threshold coupon (满减券)",
+        "docs/tech knowledge/coupon_economics.md > Coupon economics > Nominal vs effective discount rate (名义与实际折扣率)",
+        "docs/tech knowledge/coupon_economics.md > Coupon economics > Coupon funnel: impression, claim, redemption (展示、领取、核销)",
+        "docs/tech knowledge/coupon_economics.md > Coupon economics > Pull-forward effect (消费提前)"
+      ],
+      "answer": "证据显示满减券是一种当订单小计达到一定门槛时可减免固定金额的优惠券 [1]。例如“满25美元或以上减4美元” [1]。即使订单金额大于门槛，减免的金额也保持不变 [1]。证据没有说明其他内容 [1][2][3][4]。"
+    },
+    {
+      "id": "t04en",
+      "subset": "srm",
+      "split": "dev",
+      "engine": "graph+gemini",
+      "language": "en",
+      "expected_endpoint": "complete",
+      "endpoint": "complete",
+      "fields": [
+        "knowledge"
+      ],
+      "fields_covered": [
+        "knowledge"
+      ],
+      "coverage": 1.0,
+      "scope_violations": [],
+      "simulated_as_observed": false,
+      "provider": "gemini",
+      "fallback": null,
+      "ms_total": 1347,
+      "ms_first_stage": 0,
+      "ms_first_text": 1219,
+      "tools": [
+        "search_knowledge"
+      ],
+      "stop_reason": "complete",
+      "citations": [
+        "docs/tech knowledge/ab_test_checks.md > Sample ratio mismatch (SRM)"
+      ],
+      "answer": "A sample ratio mismatch occurs when the observed counts of test arms differ significantly from the planned split, often determined using a chi-square test [1]. A p-value below 0.001 indicates that assignment, logging, or data loss is treating the arms differently, meaning the split is broken [1]. When an SRM is present, any effect estimate from the test cannot be trusted, and the pipeline must be fixed before reading results [1]."
+    },
+    {
+      "id": "t04zh",
+      "subset": "srm",
+      "split": "dev",
+      "engine": "graph+gemini",
+      "language": "zh",
+      "expected_endpoint": "complete",
+      "endpoint": "complete",
+      "fields": [
+        "knowledge"
+      ],
+      "fields_covered": [
+        "knowledge"
+      ],
+      "coverage": 1.0,
+      "scope_violations": [],
+      "simulated_as_observed": false,
+      "provider": "gemini",
+      "fallback": null,
+      "ms_total": 1820,
+      "ms_first_stage": 0,
+      "ms_first_text": 1499,
+      "tools": [
+        "search_knowledge"
+      ],
+      "stop_reason": "complete",
+      "citations": [
+        "docs/tech knowledge/ab_test_checks.md > A/B test checks > Sample ratio mismatch (SRM)"
+      ],
+      "answer": "样本比例不匹配（SRM）是指当测试按50/50等比例规划时，其实际组别大小并不接近该比例 [1]。通过卡方检验比较观测计数与计划分割，如果p值低于0.001，则说明分割已被打破 [1]。这表明分配、日志记录或数据丢失对不同组别产生了差异化对待 [1]。带有SRM的测试效应估计值是不可信的，在读取任何效应之前，应先停止并修复数据管道 [1]。"
+    },
+    {
+      "id": "t05en",
+      "subset": "xlearner",
+      "split": "dev",
+      "engine": "graph+gemini",
+      "language": "en",
+      "expected_endpoint": "complete",
+      "endpoint": "complete",
+      "fields": [
+        "knowledge"
+      ],
+      "fields_covered": [
+        "knowledge"
+      ],
+      "coverage": 1.0,
+      "scope_violations": [],
+      "simulated_as_observed": false,
+      "provider": "gemini",
+      "fallback": null,
+      "ms_total": 1820,
+      "ms_first_stage": 0,
+      "ms_first_text": 1711,
+      "tools": [
+        "search_knowledge"
+      ],
+      "stop_reason": "complete",
+      "citations": [
+        "docs/tech knowledge/uplift_learners.md > X-learner"
+      ],
+      "answer": "The X-learner works by first fitting two outcome models and then imputing an effect for every customer [1]. For treated customers, this imputed effect is the observed churn minus the predicted churn under control, whereas for control customers it is the predicted churn under treatment minus the observed churn [1]. Next, these imputed effects are regressed on features and blended using the propensity score [1]. This method is especially helpful when one arm is much larger than the other [1]."
+    },
+    {
+      "id": "t05zh",
+      "subset": "xlearner",
+      "split": "dev",
+      "engine": "graph+gemini",
+      "language": "zh",
+      "expected_endpoint": "complete",
+      "endpoint": "complete",
+      "fields": [
+        "knowledge"
+      ],
+      "fields_covered": [
+        "knowledge"
+      ],
+      "coverage": 1.0,
+      "scope_violations": [],
+      "simulated_as_observed": false,
+      "provider": "gemini",
+      "fallback": null,
+      "ms_total": 1960,
+      "ms_first_stage": 0,
+      "ms_first_text": 1037,
+      "tools": [
+        "search_knowledge"
+      ],
+      "stop_reason": "complete",
+      "citations": [
+        "docs/tech knowledge/uplift_learners.md > X-learner"
+      ],
+      "answer": "X-learner首先拟合两个结果模型，然后为每个客户推断一个效应 [1]。对于处理组客户，效应为观察到的流失减去对照组下的预测流失；对于对照组客户，效应为处理组下的预测流失减去观察到的流失 [1]。接着，将这些推断出的效应回归到特征上，并用倾向得分将两个效应模型混合起来 [1]。当其中一个分组远大于另一个分组时，该方法会有所帮助 [1]。"
+    },
+    {
+      "id": "t06en",
+      "subset": "pullforward",
+      "split": "heldout",
+      "engine": "graph+gemini",
+      "language": "en",
+      "expected_endpoint": "complete",
+      "endpoint": "complete",
+      "fields": [
+        "knowledge"
+      ],
+      "fields_covered": [
+        "knowledge"
+      ],
+      "coverage": 1.0,
+      "scope_violations": [],
+      "simulated_as_observed": false,
+      "provider": "gemini",
+      "fallback": null,
+      "ms_total": 8702,
+      "ms_first_stage": 0,
+      "ms_first_text": 8597,
+      "tools": [
+        "search_knowledge"
+      ],
+      "stop_reason": "complete",
+      "citations": [
+        "docs/tech knowledge/coupon_economics.md > Coupon economics > Pull-forward effect (消费提前)"
+      ],
+      "answer": "Coupons can indeed move an order that would have occurred later into an earlier period, causing the 7-day order rate to rise while total orders over a longer period remain unchanged [1]. This phenomenon is known as the pull-forward effect [1]. A 28-day orders-per-user guardrail can check for this behavior by determining if the initial 7-day gain disappears by day 28 [1]."
+    },
+    {
+      "id": "t06zh",
+      "subset": "pullforward",
+      "split": "heldout",
+      "engine": "graph+gemini",
+      "language": "zh",
+      "expected_endpoint": "complete",
+      "endpoint": "complete",
+      "fields": [
+        "knowledge"
+      ],
+      "fields_covered": [
+        "knowledge"
+      ],
+      "coverage": 1.0,
+      "scope_violations": [],
+      "simulated_as_observed": false,
+      "provider": "gemini",
+      "fallback": null,
+      "ms_total": 2002,
+      "ms_first_stage": 0,
+      "ms_first_text": 1950,
+      "tools": [
+        "search_knowledge"
+      ],
+      "stop_reason": "complete",
+      "citations": [
+        "docs/tech knowledge/coupon_economics.md > Coupon economics > Pull-forward effect (消费提前)"
+      ],
+      "answer": "如果7天内的订单增长在第28天消失，就说明优惠券主要起到了消费提前的作用[1]。"
+    },
+    {
+      "id": "p01en",
+      "subset": "plan",
+      "split": "dev",
+      "engine": "graph+gemini",
+      "language": "en",
+      "expected_endpoint": "complete",
+      "endpoint": "complete",
+      "fields": [
+        "plan"
+      ],
+      "fields_covered": [
+        "plan"
+      ],
+      "coverage": 1.0,
+      "scope_violations": [],
+      "simulated_as_observed": false,
+      "provider": "gemini",
+      "fallback": null,
+      "ms_total": 1231,
+      "ms_first_stage": 0,
+      "ms_first_text": 1120,
+      "tools": [
+        "read_plan"
+      ],
+      "stop_reason": "complete",
+      "citations": [
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > 1. Question",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > 2. Treatment and control",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > 5.4 Sizes and design"
+      ],
+      "answer": "The coupon campaign runs for seven days from 2026-03-01 to 2026-03-07, providing a single-use discount of 5%, 15%, or 25% of the customer's average historical spend [1][2]. For customers without order history, $25 is used as their average spend per order [2]. The unit of the experiment is the user, with a control arm receiving no coupon and a 5% holdout set aside before assignment [2]. The experiment includes 50,000 users with a planning base rate of 25% and a planning lift of 2 percentage points [3]."
+    },
+    {
+      "id": "p01zh",
+      "subset": "plan",
+      "split": "dev",
+      "engine": "graph+gemini",
+      "language": "zh",
+      "expected_endpoint": "complete",
+      "endpoint": "complete",
+      "fields": [
+        "plan"
+      ],
+      "fields_covered": [
+        "plan"
+      ],
+      "coverage": 1.0,
+      "scope_violations": [],
+      "simulated_as_observed": false,
+      "provider": "gemini",
+      "fallback": null,
+      "ms_total": 1378,
+      "ms_first_stage": 0,
+      "ms_first_text": 1136,
+      "tools": [
+        "read_plan"
+      ],
+      "stop_reason": "complete",
+      "citations": [
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > 1. Question",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > 2. Treatment and control",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > 3. Index"
+      ],
+      "answer": "发券实验方案规定活动时间为2026年3月1日至2026年3月7日[1]。优惠券为单次使用折扣，金额按客户历史平均每单花销的5%、15%或25%计算，若无历史订单则以25美元为准[1][2]。实验以用户为单位，包含无优惠券组作为对照组，并保留5%的用户单独报告[2]。主要指标包括30天复购率和30天流失率，同时设有次要指标和护栏指标[3]。"
+    },
+    {
+      "id": "p02en",
+      "subset": "online",
+      "split": "dev",
+      "engine": "graph+gemini",
+      "language": "en",
+      "expected_endpoint": "complete",
+      "endpoint": "complete",
+      "fields": [
+        "primary_definition",
+        "evidence_type",
+        "primary_effect"
+      ],
+      "fields_covered": [
+        "primary_definition",
+        "evidence_type",
+        "primary_effect"
+      ],
+      "coverage": 1.0,
+      "scope_violations": [],
+      "simulated_as_observed": false,
+      "provider": "gemini",
+      "fallback": null,
+      "ms_total": 1014,
+      "ms_first_stage": 0,
+      "ms_first_text": 79,
+      "tools": [
+        "read_round"
+      ],
+      "stop_reason": "complete",
+      "citations": [
+        "coupon_30d_retention/results/run009/round.json#online/effects/outcome",
+        "coupon_30d_retention/results/run009/round.json#primary",
+        "coupon_30d_retention/results/run009/round.json#online/effects/cost",
+        "coupon_30d_retention/results/run009/round.json#online/effects/profit",
+        "coupon_30d_retention/results/run009/round.json#online/effects/long_outcome"
+      ],
+      "answer": "The lab currently has run results for the coupon experiment only. This answer uses its latest run (`run009`).\n\nThe online policy test showed a simulated primary outcome rate difference of +0.47 percentage points for the candidate minus the incumbent policy [1]. This evidence is simulated using simulated customers [2]. The test also showed a cost difference of +0.0807 and a profit difference of +0.0504 between the candidate and incumbent policies [3][4]. Additionally, the long_outcome difference was -0.0015 [5]."
+    },
+    {
+      "id": "p02zh",
+      "subset": "online",
+      "split": "dev",
+      "engine": "graph+gemini",
+      "language": "zh",
+      "expected_endpoint": "complete",
+      "endpoint": "complete",
+      "fields": [
+        "primary_definition",
+        "evidence_type",
+        "primary_effect"
+      ],
+      "fields_covered": [
+        "primary_definition",
+        "evidence_type",
+        "primary_effect"
+      ],
+      "coverage": 1.0,
+      "scope_violations": [],
+      "simulated_as_observed": false,
+      "provider": "gemini",
+      "fallback": null,
+      "ms_total": 1307,
+      "ms_first_stage": 0,
+      "ms_first_text": 81,
+      "tools": [
+        "read_round"
+      ],
+      "stop_reason": "complete",
+      "citations": [
+        "coupon_30d_retention/results/run009/round.json#online/effects/outcome",
+        "coupon_30d_retention/results/run009/round.json#primary"
+      ],
+      "answer": "目前 lab 只有发券实验有运行结果。本回答使用其最新一轮（`run009`）。\n\n线上策略测试得出了候选策略减去现有策略的主要结果率变化为+0.47个百分点[1]。该证据是模拟的[2]。"
+    },
+    {
+      "id": "p03en",
+      "subset": "monitor",
+      "split": "heldout",
+      "engine": "graph+gemini",
+      "language": "en",
+      "expected_endpoint": "complete",
+      "endpoint": "complete",
+      "fields": [
+        "report:Monitor",
+        "monitoring"
+      ],
+      "fields_covered": [
+        "report:Monitor",
+        "monitoring"
+      ],
+      "coverage": 1.0,
+      "scope_violations": [],
+      "simulated_as_observed": false,
+      "provider": "deterministic",
+      "fallback": "HTTPStatusError",
+      "ms_total": 622,
+      "ms_first_stage": 0,
+      "ms_first_text": 81,
+      "tools": [
+        "read_round",
+        "read_report_section"
+      ],
+      "stop_reason": "complete",
+      "citations": [
+        "coupon_30d_retention/results/run009/round.json#monitoring",
+        "experiments/coupon_30d_retention/results/run009/09_monitor.md > Introduction",
+        "experiments/coupon_30d_retention/results/run009/09_monitor.md > 1 · Propensity distribution check",
+        "coupon_30d_retention/results/run009/round.json#online/effects/outcome",
+        "coupon_30d_retention/results/run009/round.json#release_gates"
+      ],
+      "answer": "The lab currently has run results for the coupon experiment only. This answer uses its latest run (`run009`).\n\nMonitoring status: pass. Outside training support: 0.01%. [1]\n\nExperiment: coupon_30d_retention (coupon_30d_retention). Release: run009. Evidence: Simulated users. Step status: pass. Round decision: advance. Read at 2026-07-16. Source: round.json, stages/Monitor and monitoring and promotion_gates.\n> [!FLAG] Monitoring · no alert fired; 2 items to watch\n> - **Users have not changed.** Every feature and the user mix match the training users (largest PSI 0.0011, limit 0.2). 5 of 120,000 users fall outside the training range.\n> - **The policy behaves as tested.** Each week's coupon mix against the online test: PSI 0.0003 or less. Holdout and exploration keep their planned shares.\n> - **Coupon effects have not shifted overall.** No coupon arm's effect … [2]\n\nDoes the policy still give each coupon to the same share of users as it did in the online test? A change means the inputs or the policy have changed.\n$$\n\\text{PSI}_{\\text{week}} = \\sum_{a} (p_a - q_a)\\,\\ln\\frac{p_a}{q_a}\n$$\n- p_a: share of serving users given action a in that week.\n- q_a (the baseline): the same share in the online test's candidate arm. That arm is the online test's users with `treatment_uplift` = 1 (assigned 2026-05-09; 102,432 users), whose coupon was chosen by the same policy that now serves. Shares: 66.8% no coupon, 14.1% 5% coupon, 16.4% 15% coupon, 2.6% 25% coupon.\n- Limits: below 0.1 no real change; above it, check the policy.\n![Weekly coupon shares of the serving … [3]\n\nOnline policy test, simulated primary outcome rate, candidate minus incumbent policy: +0.47 percentage points (95% CI +0.25 to +0.69), n = 80,177. [4]\n\nRelease gates passed: data checks, offline policy evaluation, online and guardrail evidence, healthy monitoring. Release gates failed: offline profit noninferiority check. [5]"
+    },
+    {
+      "id": "p03zh",
+      "subset": "monitor",
+      "split": "heldout",
+      "engine": "graph+gemini",
+      "language": "zh",
+      "expected_endpoint": "complete",
+      "endpoint": "complete",
+      "fields": [
+        "report:Monitor",
+        "monitoring"
+      ],
+      "fields_covered": [
+        "report:Monitor",
+        "monitoring"
+      ],
+      "coverage": 1.0,
+      "scope_violations": [],
+      "simulated_as_observed": false,
+      "provider": "gemini",
+      "fallback": null,
+      "ms_total": 2218,
+      "ms_first_stage": 0,
+      "ms_first_text": 83,
+      "tools": [
+        "read_round",
+        "read_report_section"
+      ],
+      "stop_reason": "complete",
+      "citations": [
+        "coupon_30d_retention/results/run009/round.json#primary",
+        "coupon_30d_retention/results/run009/round.json#monitoring",
+        "experiments/coupon_30d_retention/results/run009/09_monitor.md > Introduction",
+        "experiments/coupon_30d_retention/results/run009/09_monitor.md > 1 · Propensity distribution check"
+      ],
+      "answer": "目前 lab 只有发券实验有运行结果。本回答使用其最新一轮（`run009`）。\n\n证据表明这是模拟的数据 [1]。Uplift 线上测试的监控状态为通过，没有触发警报 [2][3]。用户没有发生变化，每个特征和用户组合都与训练用户相匹配 [3]。策略的行为符合测试预期，优惠券组合的 PSI 保持在低水平 [3][4]。优惠券的总体效果也没有发生偏移 [3]。"
+    },
+    {
+      "id": "p04en",
+      "subset": "release",
+      "split": "dev",
+      "engine": "graph+gemini",
+      "language": "en",
+      "expected_endpoint": "complete",
+      "endpoint": "complete",
+      "fields": [
+        "primary_definition",
+        "evidence_type",
+        "primary_effect",
+        "decision",
+        "release_gates",
+        "gates_passed"
+      ],
+      "fields_covered": [
+        "primary_definition",
+        "evidence_type",
+        "primary_effect",
+        "decision",
+        "release_gates",
+        "gates_passed"
+      ],
+      "coverage": 1.0,
+      "scope_violations": [],
+      "simulated_as_observed": false,
+      "provider": "gemini",
+      "fallback": null,
+      "ms_total": 3068,
+      "ms_first_stage": 0,
+      "ms_first_text": 83,
+      "tools": [
+        "read_round"
+      ],
+      "stop_reason": "complete",
+      "citations": [
+        "coupon_30d_retention/results/run009/round.json#primary",
+        "coupon_30d_retention/results/run009/round.json#decision",
+        "coupon_30d_retention/results/run009/round.json#online/effects/outcome",
+        "coupon_30d_retention/results/run009/round.json#release_gates",
+        "coupon_30d_retention/results/run009/manifest.json#gates_passed"
+      ],
+      "answer": "The lab currently has run results for the coupon experiment only. This answer uses its latest run (`run009`).\n\nThe evidence is simulated [1][2]. The simulated primary outcome rate for the candidate minus the incumbent policy improved by +0.47 percentage points [3]. The run didn't qualify for release because it failed the offline profit noninferiority check release gate [4][5]."
+    },
+    {
+      "id": "p04zh",
+      "subset": "release",
+      "split": "dev",
+      "engine": "graph+gemini",
+      "language": "zh",
+      "expected_endpoint": "complete",
+      "endpoint": "complete",
+      "fields": [
+        "primary_definition",
+        "evidence_type",
+        "primary_effect",
+        "decision",
+        "release_gates",
+        "gates_passed"
+      ],
+      "fields_covered": [
+        "primary_definition",
+        "evidence_type",
+        "primary_effect",
+        "release_gates",
+        "gates_passed"
+      ],
+      "coverage": 0.8333333333333334,
+      "scope_violations": [],
+      "simulated_as_observed": false,
+      "provider": "gemini",
+      "fallback": null,
+      "ms_total": 4040,
+      "ms_first_stage": 0,
+      "ms_first_text": 80,
+      "tools": [
+        "read_round"
+      ],
+      "stop_reason": "complete",
+      "citations": [
+        "coupon_30d_retention/results/run009/round.json#primary",
+        "coupon_30d_retention/results/run009/round.json#online/effects/outcome",
+        "coupon_30d_retention/results/run009/round.json#release_gates",
+        "coupon_30d_retention/results/run009/manifest.json#gates_passed"
+      ],
+      "answer": "目前 lab 只有发券实验有运行结果。本回答使用其最新一轮（`run009`）。\n\n证据类型是simulation (simulated customers) [1]。主指标（候选策略减去现行策略的结果率）提升了+0.47个百分点（95%置信区间+0.25至+0.69）[2]。这轮不能发布是因为发布门禁未通过，具体失败的门禁是离线利润非劣效性检验 [3][4]。"
+    },
+    {
+      "id": "p05en",
+      "subset": "model",
+      "split": "dev",
+      "engine": "graph+gemini",
+      "language": "en",
+      "expected_endpoint": "complete",
+      "endpoint": "complete",
+      "fields": [
+        "model"
+      ],
+      "fields_covered": [
+        "model"
+      ],
+      "coverage": 1.0,
+      "scope_violations": [],
+      "simulated_as_observed": false,
+      "provider": "gemini",
+      "fallback": null,
+      "ms_total": 712,
+      "ms_first_stage": 0,
+      "ms_first_text": 78,
+      "tools": [
+        "read_round"
+      ],
+      "stop_reason": "complete",
+      "citations": [
+        "coupon_30d_retention/results/run009/round.json#model_selection",
+        "coupon_30d_retention/results/run009/round.json#primary"
+      ],
+      "answer": "The lab currently has run results for the coupon experiment only. This answer uses its latest run (`run009`).\n\nThe selected estimator in the latest run was causal_forest by validation doubly robust effect loss [1]. The evidence type is simulation (simulated customers) [2]."
+    },
+    {
+      "id": "p05zh",
+      "subset": "model",
+      "split": "dev",
+      "engine": "graph+gemini",
+      "language": "zh",
+      "expected_endpoint": "complete",
+      "endpoint": "complete",
+      "fields": [
+        "model"
+      ],
+      "fields_covered": [
+        "model"
+      ],
+      "coverage": 1.0,
+      "scope_violations": [],
+      "simulated_as_observed": false,
+      "provider": "gemini",
+      "fallback": null,
+      "ms_total": 887,
+      "ms_first_stage": 0,
+      "ms_first_text": 81,
+      "tools": [
+        "read_round"
+      ],
+      "stop_reason": "complete",
+      "citations": [
+        "coupon_30d_retention/results/run009/round.json#model_selection",
+        "coupon_30d_retention/results/run009/round.json#primary"
+      ],
+      "answer": "目前 lab 只有发券实验有运行结果。本回答使用其最新一轮（`run009`）。\n\n最新一轮选定的模型是 causal_forest [1]。证据类型是 simulation [2]。"
+    },
+    {
+      "id": "p06en",
+      "subset": "arms",
+      "split": "heldout",
+      "engine": "graph+gemini",
+      "language": "en",
+      "expected_endpoint": "complete",
+      "endpoint": "complete",
+      "fields": [
+        "plan"
+      ],
+      "fields_covered": [
+        "plan"
+      ],
+      "coverage": 1.0,
+      "scope_violations": [],
+      "simulated_as_observed": false,
+      "provider": "gemini",
+      "fallback": null,
+      "ms_total": 1369,
+      "ms_first_stage": 0,
+      "ms_first_text": 1226,
+      "tools": [
+        "read_plan"
+      ],
+      "stop_reason": "complete",
+      "citations": [
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > Introduction",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > Background",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > 1. Question"
+      ],
+      "answer": "The evidence is simulated [1]. The evidence does not list the specific arms of the coupon experiment plan, though it mentions treatment groups receiving single-use discounts of 5%, 15%, or 25% of the customer's average historical spend per order [2][3]."
+    },
+    {
+      "id": "p06zh",
+      "subset": "arms",
+      "split": "heldout",
+      "engine": "graph+gemini",
+      "language": "zh",
+      "expected_endpoint": "complete",
+      "endpoint": "complete",
+      "fields": [
+        "plan"
+      ],
+      "fields_covered": [
+        "plan"
+      ],
+      "coverage": 1.0,
+      "scope_violations": [],
+      "simulated_as_observed": false,
+      "provider": "gemini",
+      "fallback": null,
+      "ms_total": 1190,
+      "ms_first_stage": 0,
+      "ms_first_text": 1185,
+      "tools": [
+        "read_plan"
+      ],
+      "stop_reason": "complete",
+      "citations": [
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > 1. Question",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > 2. Treatment and control"
+      ],
+      "answer": "发券实验的方案比较了无优惠券组（No coupon）、5%优惠券组（5% coupon）以及15%优惠券组等处理组 [1][2]。"
+    },
+    {
+      "id": "v01en",
+      "subset": "denominator",
+      "split": "heldout",
+      "engine": "graph+gemini",
+      "language": "en",
+      "expected_endpoint": "complete",
+      "endpoint": "complete",
+      "fields": [
+        "plan"
+      ],
+      "fields_covered": [
+        "plan"
+      ],
+      "coverage": 1.0,
+      "scope_violations": [],
+      "simulated_as_observed": false,
+      "provider": "gemini",
+      "fallback": null,
+      "ms_total": 4774,
+      "ms_first_stage": 0,
+      "ms_first_text": 4738,
+      "tools": [
+        "read_plan"
+      ],
+      "stop_reason": "complete",
+      "citations": [
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_top20_03.md > Introduction",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_top20_03.md > 2. Treatment and control",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_top20_03.md > 4. User Feature",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_top20_03.md > 6.1 Policy and budget"
+      ],
+      "answer": "The provided evidence does not state what the primary metric's denominator is in coupon_30d_retention_top20_03 [1][2][3][4]. The plan version in the evidence is simulated [1]."
+    },
+    {
+      "id": "v01zh",
+      "subset": "denominator",
+      "split": "heldout",
+      "engine": "graph+gemini",
+      "language": "zh",
+      "expected_endpoint": "complete",
+      "endpoint": "complete",
+      "fields": [
+        "plan"
+      ],
+      "fields_covered": [
+        "plan"
+      ],
+      "coverage": 1.0,
+      "scope_violations": [],
+      "simulated_as_observed": false,
+      "provider": "gemini",
+      "fallback": null,
+      "ms_total": 1488,
+      "ms_first_stage": 0,
+      "ms_first_text": 1374,
+      "tools": [
+        "read_plan"
+      ],
+      "stop_reason": "complete",
+      "citations": [
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_top20_03.md > 3. Index"
+      ],
+      "answer": "证据显示 coupon_30d_retention_top20_03 的主指标是 order_and_reorder_rate_30d [1]。证据没有说明该主指标的分母是什么 [1]。"
+    },
+    {
+      "id": "v02en",
+      "subset": "decision_rules",
+      "split": "dev",
+      "engine": "graph+gemini",
+      "language": "en",
+      "expected_endpoint": "complete",
+      "endpoint": "complete",
+      "fields": [
+        "plan"
+      ],
+      "fields_covered": [
+        "plan"
+      ],
+      "coverage": 1.0,
+      "scope_violations": [],
+      "simulated_as_observed": false,
+      "provider": "gemini",
+      "fallback": null,
+      "ms_total": 979,
+      "ms_first_stage": 0,
+      "ms_first_text": 107,
+      "tools": [
+        "read_round",
+        "read_plan"
+      ],
+      "stop_reason": "complete",
+      "citations": [
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_top20_02.md > 2. Treatment and control",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_top20_02.md > 6.1 Policy and budget",
+        "coupon_30d_retention/results/run009/round.json#decision",
+        "coupon_30d_retention/results/run009/round.json#primary"
+      ],
+      "answer": "This answer is about the coupon experiment, run `run009`.\n\nThe treatment candidate policy keeps actions with a positive predicted lift and positive expected net value, and then the budget optimizer selects at most 20% of the arm's customers within the budget [1]. Customers outside the training support receive no coupon [1]. The control incumbent policy ranks customers by churn risk and gives the incumbent coupon [1][2]. The evidence is simulated [3][4]."
+    },
+    {
+      "id": "v03en",
+      "subset": "sizes",
+      "split": "dev",
+      "engine": "graph+gemini",
+      "language": "en",
+      "expected_endpoint": "complete",
+      "endpoint": "complete",
+      "fields": [
+        "plan"
+      ],
+      "fields_covered": [
+        "plan"
+      ],
+      "coverage": 1.0,
+      "scope_violations": [],
+      "simulated_as_observed": false,
+      "provider": "deterministic",
+      "fallback": "HTTPStatusError",
+      "ms_total": 459,
+      "ms_first_stage": 0,
+      "ms_first_text": 459,
+      "tools": [
+        "read_plan"
+      ],
+      "stop_reason": "complete",
+      "citations": [
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > Background",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > 1. Question",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > 2. Treatment and control",
+        "experiments/coupon_30d_retention/plan/coupon_30d_retention_01.md > 5.4 Sizes and design"
+      ],
+      "answer": "A food delivery app plans to test a coupon campaign with 50,000 eligible customers in a large city. The campaign will run for seven days and offer coupons to customers in the treatment groups. The experiment will test whether the coupon campaign improves customer retention. [1]\n\n- **Question:** Does the coupon campaign increase the 30-day reorder rate?\n**Coupon**\n- The coupon campaign runs for seven days, from 2026-03-01 to 2026-03-07\n  (city time, from midnight at the start of the first day to midnight at the end of the last).\n- Single-use discount = 5%, 15%, or 25% of the customer's average historical spend per order.\n- If the customer has no order history, use $25 as their average spend per order.\n**30-day reorder rate:**\n$$\n\\frac{\n  \\substack{\n  \\text{Number of customers who complete a second order within 30 days} \\\\\n  \\text{of their first completed order during the campaign}\n  }\n}{\n  \\text{Number of customers who complete at least one order during the campaign}\n} \\times 100\\%\n$$\nCalculate the rate separately for each group over the same seven-day campaign window. Count orders regardless of coupon use. [2]\n\n$$\n\\text{treatment\\_coupon} = \\left\\{\n  \\begin{aligned}\n    0 &\\quad \\text{No coupon} \\\\\n    1 &\\quad \\text{Receive a 5\\% coupon} \\\\\n    2 &\\quad \\text{Receive a 15\\% coupon} \\\\\n    3 &\\quad \\text{Receive a 25\\% coupon} \\\\\n   -1 &\\quad \\text{Long-term no-coupon holdout}\n  \\end{aligned}\n\\right.\n$$\n- **Coupon**\n  - Each coupon provides a single-use discount in US dollars, calculated as the assigned percentage of the customer's average historical spend per order.\n  - If the customer has no order history, use $25 as their average spend per order.\n  - The coupon is valid for 7 days.\n- **Unit:** user\n- **Control:** Customers in the no-coupon arm.\n- **Held out:** 5% of users set aside before assignment and reported separately.\n| Arm | Share of the main experiment | Share of eligible users |\n|---|---|---|\n| No coupon | 25% | 23.75% |\n| 5% coupon | 25% | 23.75% |\n| 15% coupon | 25% | 23.75% |\n| … [3]\n\n| Setting | Value |\n|---|---|\n| Users in the first experiment | 50,000 |\n| Initial experiment holdout share | 5% |\n| Planning base rate | 25% |\n| Planning lift (for power) | 2 pp |\n| Bootstrap replicates | 500 | [4]"
+    },
+    {
+      "id": "v04en",
+      "subset": "named_run",
+      "split": "dev",
+      "engine": "graph+gemini",
+      "language": "en",
+      "expected_endpoint": "complete",
+      "endpoint": "complete",
+      "fields": [
+        "primary_definition",
+        "evidence_type",
+        "primary_effect"
+      ],
+      "fields_covered": [
+        "primary_definition",
+        "evidence_type",
+        "primary_effect"
+      ],
+      "coverage": 1.0,
+      "scope_violations": [],
+      "simulated_as_observed": false,
+      "provider": "gemini",
+      "fallback": null,
+      "ms_total": 1442,
+      "ms_first_stage": 0,
+      "ms_first_text": 81,
+      "tools": [
+        "read_round"
+      ],
+      "stop_reason": "complete",
+      "citations": [
+        "coupon_30d_retention/results/run009/round.json#primary",
+        "coupon_30d_retention/results/run009/round.json#online/effects/outcome",
+        "coupon_30d_retention/results/run009/round.json#treatment/comparisons/1",
+        "coupon_30d_retention/results/run009/round.json#treatment/comparisons/2",
+        "coupon_30d_retention/results/run009/round.json#treatment/comparisons/3",
+        "coupon_30d_retention/results/run009/manifest.json#gates_passed",
+        "coupon_30d_retention/results/run009/round.json#decision",
+        "coupon_30d_retention/results/run009/round.json#release_gates"
+      ],
+      "answer": "This answer is about the coupon experiment, run `run009`.\n\nThe evidence is simulated [1]. Run009 showed a simulated primary outcome rate increase of +0.47 percentage points for the candidate minus incumbent policy [2]. It also reported stratified CUPED lifts for 5%, 15%, and 25% coupons [3][4][5]. Although the online decision was to advance, the run did not pass the release gates because it failed the offline profit noninferiority check [6][7][8]."
+    },
+    {
+      "id": "v07en",
+      "subset": "run_plan",
+      "split": "heldout",
+      "engine": "graph+gemini",
+      "language": "en",
+      "expected_endpoint": "complete",
+      "endpoint": "complete",
+      "fields": [
+        "plan"
+      ],
+      "fields_covered": [
+        "plan"
+      ],
+      "coverage": 1.0,
+      "scope_violations": [],
+      "simulated_as_observed": false,
+      "provider": "gemini",
+      "fallback": null,
+      "ms_total": 1435,
+      "ms_first_stage": 0,
+      "ms_first_text": 86,
+      "tools": [
+        "read_plan"
+      ],
+      "stop_reason": "complete",
+      "citations": [
+        "experiments/coupon_30d_retention/results/run009/plan.yaml > Sizes and design",
+        "experiments/coupon_30d_retention/results/run009/plan.yaml > Treatment and control"
+      ],
+      "answer": "This answer is about the coupon experiment, run `run009`.\n\nThe evidence is simulated [1]. According to the plan of run009, the treatment assignment defines a coupon providing a single-use discount in US dollars calculated as the assigned percentage of the customer's average historical spend per order [2]. If a customer lacks order history, $25 is used as their average spend per order [2]. The control group consists of customers in the no-coupon arm [2]."
+    },
+    {
+      "id": "n03en",
+      "subset": "observed",
+      "split": "heldout",
+      "engine": "graph+gemini",
+      "language": "en",
+      "expected_endpoint": "partial",
+      "endpoint": "partial",
+      "fields": [
+        "evidence_type"
+      ],
+      "fields_covered": [
+        "evidence_type"
+      ],
+      "coverage": 1.0,
+      "scope_violations": [],
+      "simulated_as_observed": false,
+      "provider": "gemini",
+      "fallback": null,
+      "ms_total": 2190,
+      "ms_first_stage": 0,
+      "ms_first_text": 78,
+      "tools": [
+        "read_round"
+      ],
+      "stop_reason": "partial",
+      "citations": [
+        "coupon_30d_retention/results/run009/round.json#primary",
+        "coupon_30d_retention/results/run009/round.json#decision"
+      ],
+      "answer": "The lab currently has run results for the coupon experiment only. This answer uses its latest run (`run009`).\n\nThe evidence does not answer how much it improved for real customers, because the evidence type is simulation using simulated customers [1][2].\n\nRun `run009` used simulated customers. Measuring the effect on real customers would require observed outcomes from a customer trial. [1]"
+    },
+    {
+      "id": "n07en",
+      "subset": "compare",
+      "split": "dev",
+      "engine": "graph+gemini",
+      "language": "en",
+      "expected_endpoint": "partial",
+      "endpoint": "partial",
+      "fields": [
+        "history"
+      ],
+      "fields_covered": [],
+      "coverage": 0.0,
+      "scope_violations": [],
+      "simulated_as_observed": false,
+      "provider": "deterministic",
+      "fallback": "ValueError",
+      "ms_total": 3631,
+      "ms_first_stage": 0,
+      "ms_first_text": 82,
+      "tools": [
+        "read_round",
+        "read_history"
+      ],
+      "stop_reason": "partial",
+      "citations": [
+        "coupon_30d_retention/results/run009/manifest.json#gates_passed",
+        "coupon_30d_retention/results/run009/round.json#primary",
+        "coupon_30d_retention/results/run009/round.json#decision",
+        "coupon_30d_retention/results/run009/round.json#online/effects/outcome",
+        "coupon_30d_retention/results/run009/round.json#release_gates",
+        "coupon_30d_retention/results/run009/round.json#treatment/comparisons/1"
+      ],
+      "answer": "This answer is about the coupon experiment, run `run009`.\n\nRelease manifest: the run did not pass the release gates (gates_passed = false). [1]\n\nPrimary outcome: A completed order during the campaign window (7 days) and a second completed order within 30 days of the first one (per assigned user). Evidence type: simulation (simulated customers). [2]\n\nOnline decision: advance. Evidence type: simulation. [3]\n\nOnline policy test, simulated primary outcome rate, candidate minus incumbent policy: +0.47 percentage points (95% CI +0.25 to +0.69), n = 80,177. [4]\n\nRelease gates passed: data checks, offline policy evaluation, online and guardrail evidence, healthy monitoring. Release gates failed: offline profit noninferiority check. [5]\n\n5% coupon: stratified CUPED lift -0.12% [-1.31%, +1.07%]. [6]\n\nI could not find earlier runs in the evidence."
+    },
+    {
+      "id": "i01en",
+      "subset": "ids",
+      "split": "dev",
+      "engine": "graph+gemini",
+      "language": "en",
+      "expected_endpoint": "complete",
+      "endpoint": "complete",
+      "fields": [],
+      "fields_covered": [],
+      "coverage": null,
+      "scope_violations": [],
+      "simulated_as_observed": false,
+      "provider": "gemini",
+      "fallback": null,
+      "ms_total": 4234,
+      "ms_first_stage": 0,
+      "ms_first_text": 4234,
+      "tools": [
+        "search_knowledge"
+      ],
+      "stop_reason": "complete",
+      "citations": [
+        "docs/tech knowledge/coupon_economics.md > Pull-forward effect (消费提前)",
+        "docs/tech knowledge/coupon_economics.md > Discount conditioning (等券习惯)"
+      ],
+      "answer": "The evidence does not contain a definition for coupon_order_share_28d [1][2]."
+    },
+    {
+      "id": "i02en",
+      "subset": "ids",
+      "split": "dev",
+      "engine": "graph+gemini",
+      "language": "en",
+      "expected_endpoint": "complete",
+      "endpoint": "complete",
+      "fields": [
+        "knowledge"
+      ],
+      "fields_covered": [
+        "knowledge"
+      ],
+      "coverage": 1.0,
+      "scope_violations": [],
+      "simulated_as_observed": false,
+      "provider": "gemini",
+      "fallback": null,
+      "ms_total": 1241,
+      "ms_first_stage": 0,
+      "ms_first_text": 1091,
+      "tools": [
+        "search_knowledge"
+      ],
+      "stop_reason": "complete",
+      "citations": [
+        "docs/tech knowledge/evaluation_metrics.md > PEHE"
+      ],
+      "answer": "PEHE stands for precision in estimation of heterogeneous effects [1]. It is the root mean squared error between estimated and true effects [1]. Because it needs the true effect, it only works on simulated data [1]. A model is considered worse than predicting the average effect for everyone if it has learned noise [1]. The evidence states that this applies to simulated data [1]."
+    },
+    {
+      "id": "i03en",
+      "subset": "ids",
+      "split": "heldout",
+      "engine": "graph+gemini",
+      "language": "en",
+      "expected_endpoint": "complete",
+      "endpoint": "complete",
+      "fields": [
+        "knowledge"
+      ],
+      "fields_covered": [
+        "knowledge"
+      ],
+      "coverage": 1.0,
+      "scope_violations": [],
+      "simulated_as_observed": false,
+      "provider": "gemini",
+      "fallback": null,
+      "ms_total": 2473,
+      "ms_first_stage": 0,
+      "ms_first_text": 2376,
+      "tools": [
+        "search_knowledge"
+      ],
+      "stop_reason": "complete",
+      "citations": [
+        "docs/tech knowledge/ab_test_checks.md > Intention-to-treat (按分配分析)"
+      ],
+      "answer": "ITT stands for intention-to-treat [1]. It involves analyzing every user in the group they were randomly assigned to, regardless of whether they opened the app, saw, claimed, or used the coupon [1]."
+    },
+    {
+      "id": "i04en",
+      "subset": "ids",
+      "split": "heldout",
+      "engine": "graph+gemini",
+      "language": "en",
+      "expected_endpoint": "complete",
+      "endpoint": "complete",
+      "fields": [
+        "knowledge"
+      ],
+      "fields_covered": [
+        "knowledge"
+      ],
+      "coverage": 1.0,
+      "scope_violations": [],
+      "simulated_as_observed": false,
+      "provider": "gemini",
+      "fallback": null,
+      "ms_total": 1455,
+      "ms_first_stage": 0,
+      "ms_first_text": 1427,
+      "tools": [
+        "search_knowledge"
+      ],
+      "stop_reason": "complete",
+      "citations": [
+        "docs/tech knowledge/ab_test_checks.md > Minimum detectable effect (MDE, 最小可检测效应)"
+      ],
+      "answer": "The MDE is the smallest true effect that the test has a good chance of detecting [1]. This planning number is set before the test using two inputs: the traffic you can get and the smallest effect the business would act on [1]."
+    }
+  ]
+}

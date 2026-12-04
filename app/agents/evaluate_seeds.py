@@ -18,7 +18,7 @@ from app.agents.contracts import RoundSpec
 from app.agents.estimate_models import FittedModels, fit_models, risk_scores
 from app.agents.estimate_selection import dr_effects
 from app.agents.evaluate_scorecard import _rank_weights, ranking_contributions
-from app.agents.policy import policy_arrays
+from app.agents.policy import CandidatePolicy, policy_arrays
 from app.causal.metrics import pehe, tie_key
 
 SEED_STEP = 1000  # fit_models adds the arm number to the seed, so nearby seeds would reuse each other's streams
@@ -98,7 +98,9 @@ def seed_study(models: FittedModels, train: pd.DataFrame, test: pd.DataFrame, sp
                 "gain_at_coverage": float((share * pseudo).sum() / len(test)),
                 "pehe": pehe(effects[:, 1:], synthetic[:, 1:]) if effects is not None and synthetic is not None
                 else None})
-        policies.append(policy_arrays(fitted, test, limits, spec, outside)[0])
+        # Stage 5 runs before stage 7 picks the candidate, so the seed check keeps the stage 4 model at the plan's cap.
+        stage4 = CandidatePolicy(models.selected, "top_k", spec.coverage, spec.budget_per_user, source="Estimate")
+        policies.append(policy_arrays(fitted, test, limits, spec, outside, candidate=stage4)[0])
     models_out = {}
     for name, items in runs.items():
         if not items:

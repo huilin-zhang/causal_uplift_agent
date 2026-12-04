@@ -32,7 +32,7 @@ from app.agents.evaluate_seeds import seed_study
 from app.agents.evaluate_value import evaluate_policy
 from app.agents.monitor import monitor
 from app.agents.online_test import run_online
-from app.agents.policy import policy_arrays
+from app.agents.policy import CANDIDATE_FILE, CandidatePolicy, candidate_from_budget, policy_arrays
 from app.agents.record import (
     active_release,
     build_directory,
@@ -50,6 +50,7 @@ from app.agents.record import (
     write_json,
 )
 from app.agents.report import RECORD_STEM, REPORT_FORMAT, build_record_stage, build_stages, markdown
+from app.agents.report_fmt import label
 from app.agents.treatment_assignment import design_power, randomize, read_treatment
 from app.core.config import get_settings
 
@@ -68,9 +69,12 @@ def _mlflow(spec: RoundSpec, folder: Path, record: dict) -> dict:
     params = {"release": record["release_id"], "round": record["round_id"], "seed": spec.seed,
               "plan_version": spec.plan_version, "feature_version": spec.feature_version,
               "first_users": spec.first_users, "online_users": spec.online.users, "coverage": spec.coverage,
-              "budget_per_user": spec.budget_per_user, "decision": record["decision"]}
+              "budget_per_user": spec.budget_per_user, "decision": record["decision"],
+              "policy_model": record.get("candidate_policy", {}).get("model"),
+              "policy_strategy": record.get("candidate_policy", {}).get("strategy"),
+              "policy_cap_share": record.get("candidate_policy", {}).get("cap_share")}
     return log_round(cfg, params, candidates, selection["selected"], folder / "model.joblib",
-                     [folder / "round.json", folder / "report.md"])
+                     [folder / "round.json", folder / "report.md"], scorer_files=[folder / CANDIDATE_FILE])
 
 
 def mlflow_candidates(record: dict, spec: RoundSpec) -> dict:
@@ -179,7 +183,9 @@ def release_fields(spec: RoundSpec, record: dict, parent: str | None, gates_pass
             "decision": record["decision"], "gates_passed": gates_passed, "mlflow": mlflow,
             "plan_reference": "plan.yaml", "plan_version": spec.plan_version,
             "feature_version": spec.feature_version, "estimator": record.get("model_selection", {}).get("selected"),
-            "policy_reference": "spec.json", "optimizer": "greedy value per reserved cost",
+            "policy_model": record.get("candidate_policy", {}).get("model"),
+            "policy_reference": CANDIDATE_FILE if "candidate_policy" in record else None,
+            "optimizer": "greedy value per reserved cost",
             "outcome_version": spec.plan_version,
             "training_snapshot": table_file("train") if (data / table_file("train")).is_file() else None,
             "evaluation_snapshot": table_file("test") if (data / table_file("test")).is_file() else None,
@@ -255,6 +261,13 @@ def rebuild_reports(root: Path, experiment: str, release: str) -> Path:
     return folder
 
 
+def policy_version(release: str, candidate: CandidatePolicy, folder: Path) -> str:
+    """<release>/<model>@<model hash>+<policy hash>: the first 12 characters of the SHA-256 of model.joblib and of
+    candidate_policy.json. model.joblib holds every model, so the policy file's hash is needed to name the policy."""
+    return (f"{release}/{candidate.model}@{digest(folder / 'model.joblib')[:12]}"
+            f"+{digest(folder / CANDIDATE_FILE)[:12]}")
+
+
 def _timer(record: dict, name: str, started: float) -> float:
     now = time.perf_counter()
     record.setdefault("timings", {})[name] = round(now - started, 2)
@@ -283,7 +296,11 @@ def _segment_guardrail(test: pd.DataFrame, models, candidate: np.ndarray, spec: 
 def promotion_gates(record: dict, spec: RoundSpec) -> list[dict]:
     """The seven promotion conditions of uplift_system_notes section 4.1, read from the round evidence."""
     stages, evaluation = record["stages"], record.get("evaluation", {})
-    selected = evaluation.get("models", {}).get(record.get("model_selection", {}).get("selected"), {})
+    # Gates 2 and 3 check the ranking and calibration of the model the candidate policy uses (stage 7's choice).
+    # The policy orders users by net value per dollar, not by this ranking; the gates check the model's effect signs.
+    policy_model = record.get("candidate_policy", {}).get("model") or record.get("model_selection", {}).get("selected")
+    selected = evaluation.get("models", {}).get(policy_model, {})
+    name = label(policy_model) if policy_model else "the policy model"
     offline = record.get("offline_policy", {})
     qini = selected.get("qini_ci")
     blp = selected.get("blp")
@@ -292,6 +309,8 @@ def promotion_gates(record: dict, spec: RoundSpec) -> list[dict]:
     predicted = np.mean([b["predicted_effect"] for b in calibration]) if calibration else None
     measured = np.mean([b["estimated_effect"] for b in calibration]) if calibration else None
     spread = 1.96 * np.sqrt(sum(b["se"] ** 2 for b in calibration)) / len(calibration) if calibration else None
+    slope_low, slope_high = ((blp["slope"] - 1.96 * blp["slope_se"], blp["slope"] + 1.96 * blp["slope_se"]) if blp
+                             else (None, None))
     harm = [row for row in record.get("segment_guardrail", []) if row.get("upper") is not None
             and row["upper"] < -spec.online.harm_margin]
     profit, difference = offline.get("candidate_profit"), offline.get("profit_difference")
@@ -299,11 +318,13 @@ def promotion_gates(record: dict, spec: RoundSpec) -> list[dict]:
         ("1. Data diagnostics", stages.get("Data diagnose", {}).get("review", {}).get("verdict") == "proceed",
          "Diagnostics review says proceed"),
         ("2. Ranking", bool(qini) and qini["lower"] > 0,
-         f"Qini of the selected model {qini['estimate']:+.5f}, 95% CI [{qini['lower']:+.5f}, {qini['upper']:+.5f}]"
+         f"Qini of {name} (policy model) {qini['estimate']:+.5f}, 95% CI [{qini['lower']:+.5f}, {qini['upper']:+.5f}]"
          if qini else "Not evaluated"),
-        ("3. Calibration (slope and level)", bool(blp) and blp["slope"] - 1.96 * blp["slope_se"] > 0
+        # Calibrated: the slope's 95% interval excludes 0 (the scores rank) and contains 1 (their size is right).
+        ("3. Calibration (slope and level)", bool(blp) and slope_low > 0 and slope_low <= 1 <= slope_high
          and predicted is not None and abs(predicted - measured) <= spread and bool(binned) and binned["p"] >= 0.05,
-         (f"BLP slope {blp['slope']:.2f} (SE {blp['slope_se']:.2f}); mean predicted {predicted * 100:+.2f} pp vs "
+         (f"{name}: BLP slope {blp['slope']:.2f} [{slope_low:.2f}, {slope_high:.2f}]; mean predicted "
+          f"{predicted * 100:+.2f} pp vs "
           f"measured {measured * 100:+.2f} pp (±{spread * 100:.2f}); per-bin χ² p = {binned['p']:.3f}")
          if blp and predicted is not None and binned else "Scores have no calibration slope"),
         ("4. Policy value", bool(profit) and profit["estimate"] > 0 and bool(difference) and difference["estimate"] > 0,
@@ -323,10 +344,13 @@ def _execute(spec: RoundSpec, adapter: ExperimentAdapter, folder: Path, data: Pa
              prepared: etl.Prepared | None) -> None:
     """`folder` receives results (model, policy actions); `data` receives every data table."""
     from app.agents import (
+        baseline_outcomes,
         diagnose,
         estimate_baseline,
         estimate_h2o,
         estimate_segments,
+        monitor_checks,
+        online_context,
         treatment_assignment,
         treatment_snapshot,
     )
@@ -456,29 +480,54 @@ def _execute(spec: RoundSpec, adapter: ExperimentAdapter, folder: Path, data: Pa
     stages["Policy"], population, weights = policy_stage(
         main, train, test, models, spec, evaluation, adapter.limits,
         lambda frame: support(train, frame, spec.features)[0], int(joined["group"].eq(-1).sum()))
-    # The frozen candidate and incumbent policies of the online test, on the held-out test users.
-    candidate, candidate_plan = policy_arrays(models, test, limits, spec, outside)
-    incumbent, incumbent_plan = policy_arrays(models, test, limits, spec, outside, incumbent=True)
-    record["offline_policy"] = evaluate_policy(test, candidate, incumbent, spec, policy_nuisance(models, test))
-    record["segment_guardrail"] = _segment_guardrail(test, models, candidate, spec)
-    save_frame(folder, "heldout_policy_actions",
-               pd.DataFrame({"user_id": test["user_id"], "candidate": candidate, "incumbent": incumbent}))
     clock = _timer(record, "Policy", clock)
     # 7 · Budget optimize: the value matrix of each model, solved for the full budget and for the top K users.
-    stages["Budget optimize"] = {**budget_stage(population, stages["Policy"], test, models, spec, weights),
-                                 "candidate": candidate_plan, "incumbent": incumbent_plan}
+    stages["Budget optimize"] = budget_stage(population, stages["Policy"], test, models, spec, weights, limits, outside)
+    # The candidate policy of the online test is stage 7's recommendation, frozen here as a share of each cohort.
+    try:
+        candidate = candidate_from_budget(stages["Budget optimize"], population, spec)
+    except ValueError as exc:
+        raise RoundBlocked(str(exc)) from exc
+    write_json(folder / CANDIDATE_FILE, candidate.as_dict())
+    record["candidate_policy"] = {**candidate.as_dict(), "file": CANDIDATE_FILE,
+                                  "cap_users": candidate.cap(len(population.users)), "users": len(population.users)}
+    # The frozen candidate and incumbent policies, on the held-out test users (offline value, promotion gates 4–6).
+    candidate_actions, candidate_plan = policy_arrays(models, test, limits, spec, outside, candidate=candidate)
+    incumbent, incumbent_plan = policy_arrays(models, test, limits, spec, outside, candidate=None, incumbent=True)
+    record["offline_policy"] = evaluate_policy(test, candidate_actions, incumbent, spec, policy_nuisance(models, test))
+    # Stage 7 chose on the value of this same rule on these users: the two must agree.
+    chosen_plan = stages["Budget optimize"]["models"][candidate.model][candidate.strategy]
+    if not np.isclose(chosen_plan["observed"]["net_value"]["estimate"],
+                      record["offline_policy"]["candidate_profit"]["estimate"], rtol=0, atol=1e-9):
+        raise RoundBlocked("Stage 7's value of the recommended plan differs from the frozen candidate's value.")
+    record["segment_guardrail"] = _segment_guardrail(test, models, candidate_actions, spec)
+    save_frame(folder, "heldout_policy_actions",
+               pd.DataFrame({"user_id": test["user_id"], "candidate": candidate_actions, "incumbent": incumbent}))
+    stages["Budget optimize"].update(candidate=candidate_plan, incumbent=incumbent_plan)
     clock = _timer(record, "Budget optimize", clock)
 
     if set(online["user_id"]) & set(initial["user_id"]):
         raise RoundBlocked("Policy test shares users with the first randomized treatment.")
+    # Shadow scoring parity: the saved model and policy file must choose the same action for every online user.
     downloaded = load_model(folder / "model.joblib")
-    if not np.array_equal(models.predict(online)[1], downloaded.predict(online)[1]):
-        raise RoundBlocked("Frozen model failed shadow scoring parity.")
-    model_version = f"{record['release_id']}/{models.selected}@{digest(folder / 'model.joblib')[:12]}"
+    frozen = CandidatePolicy.from_dict(read_json(folder / CANDIDATE_FILE))
+    unsupported, _ = support(train, online, spec.features)
+    online_limits = adapter.limits(online)
+    live = policy_arrays(models, online, online_limits, spec, unsupported, candidate=candidate)[0]
+    saved = policy_arrays(downloaded, online, online_limits, spec, unsupported, candidate=frozen)[0]
+    if frozen != candidate or not np.array_equal(live, saved):
+        raise RoundBlocked("Frozen model and candidate policy failed shadow scoring parity.")
+    model_version = policy_version(record["release_id"], candidate, folder)
     online_trial, online_report = run_online(online, train, models, adapter, spec, online_at, final_read,
-                                             model_version)
+                                             model_version, candidate=candidate)
     save_trial(data, "online", online_trial)
     record.update(online=online_report, decision=online_report["decision"])
+    if (data / table_file("baseline_scores")).is_file():
+        # Stage 8, Tab 4: the stage 4 baseline strategy's value for every outcome index (predicted and observed in
+        # the first experiment), against the candidate − holdout lifts of the online test.
+        base = baseline_outcomes.baseline(data, spec)
+        stages["Estimate"]["baseline_outcomes"] = base
+        online_report["against_baseline"] = baseline_outcomes.against_online(data, spec, base)
     stages["Online test"] = {"status": online_report["decision"], "population": len(online),
                                     "shadow_scoring_parity": True,
                                     "assigned_time": online_at.isoformat(), "final_read": final_read.isoformat()}
@@ -505,9 +554,19 @@ def _execute(spec: RoundSpec, adapter: ExperimentAdapter, folder: Path, data: Pa
                            "max_psi": max(refresh_shift["feature_psi"].values())},
         summary=treatment_snapshot.describe_snapshot(refreshed, spec, next_at)["summary"])
     clock = _timer(record, "Record", clock)
-    record["monitoring"] = monitor(train, refreshed, online_report, models, spec)
+    record["monitoring"] = monitor(train, refreshed, online_report, models, spec, candidate)
     record["monitoring"]["weekly"] = weekly_monitoring(train, models, adapter, spec, next_at + pd.Timedelta(days=7),
-                                                       online_report["decision"] == "advance", data)
+                                                       online_report["decision"] == "advance", data,
+                                                       candidate=candidate, model_version=model_version)
+    weekly = record["monitoring"]["weekly"]
+    checks = monitor_checks.analyze(data, spec, models, candidate, pd.Timestamp(weekly["read_at"]))
+    checks["alerts"] = monitor_checks.alert_log(checks, weekly, spec)
+    record["monitoring"]["checks"] = checks
+    # Stage 8, Tab 3: the context of the policy test period and the treatment history of its users.
+    online_report["context"] = online_context.context(data, online_at, spec.treatment_hours)
+    online_report["history"] = online_context.history(data, refreshed, online, checks["weeks"])
+    if any(row["status"] == "alert" for row in checks["alerts"]):
+        record["monitoring"]["status"] = "investigate"
     stages["Monitor"] = {"status": record["monitoring"]["status"]}
     stages["Record"] = stages.pop("Record")
     _timer(record, "Monitor", clock)
@@ -521,7 +580,7 @@ def load_model(path: Path):
 def score_release(folder: Path, rows: list[dict], cutoff: pd.Timestamp) -> dict:
     if cutoff.tzinfo is None:
         raise ValueError("Scoring cutoff requires a timezone.")
-    manifest = verify(folder, ("model.joblib", "spec.json", table_file("train")))
+    manifest = verify(folder, ("model.joblib", CANDIDATE_FILE, "spec.json", table_file("train")))
     spec = RoundSpec.model_validate(read_json(folder / "spec.json"))
     frame = pd.DataFrame(rows)
     for name in ("feature_time", "available_time"):
@@ -532,9 +591,11 @@ def score_release(folder: Path, rows: list[dict], cutoff: pd.Timestamp) -> dict:
     reference = read_frame(data_folder(folder) / table_file("train"), columns=list(spec.features))
     outside, drift = support(reference, frame, spec.features)
     model = load_model(folder / "model.joblib")
-    action, plan = policy_arrays(model, frame, adapter_for(spec).limits(frame), spec, outside)
-    _, effects = model.predict(frame)
-    return {"release": manifest["release_id"], "model": manifest["estimator"], "simulation": spec.simulation,
+    candidate = CandidatePolicy.from_dict(read_json(folder / CANDIDATE_FILE))
+    action, plan = policy_arrays(model, frame, adapter_for(spec).limits(frame), spec, outside, candidate=candidate)
+    _, effects = model.predict(frame, candidate.model)
+    return {"release": manifest["release_id"], "model": candidate.model, "strategy": candidate.strategy,
+            "version": policy_version(manifest["release_id"], candidate, folder), "simulation": spec.simulation,
             "policy": plan, "support": drift,
             "rows": [{"user_id": user, "action": int(action[i]), "effect": float(effects[i, action[i]])}
                      for i, user in enumerate(frame["user_id"])]}

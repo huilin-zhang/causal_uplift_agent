@@ -200,17 +200,31 @@ def example(values: np.ndarray, pop, actions: np.ndarray, spec: RoundSpec, cap_s
             "steps_cap": greedy_trace(sample_values, sample_limits, budget, cap), "scenarios": scenarios}
 
 
-def budget_stage(pop, policy: dict, test: pd.DataFrame, models, spec: RoundSpec, weights: np.ndarray) -> dict:
-    """Stage 7: solve the problem once per model and strategy; choose by the observed net value on test users."""
+def budget_stage(pop, policy: dict, test: pd.DataFrame, models, spec: RoundSpec, weights: np.ndarray,
+                 test_limits: np.ndarray, test_outside: np.ndarray) -> dict:
+    """Stage 7: solve the problem once per model and strategy; choose by the observed net value on test users.
+
+    Two views of each plan. The planning view solves over all N users (train users cross-fitted, test users the
+    full model): the model's expected values and the coupon mix of the whole population. The test view runs the
+    rule as it would ship (CandidatePolicy and policy_arrays: the full model, floor(cap_share × n_test) coupons at
+    most, budget_per_user × n_test) on the held-out test users alone; its doubly robust value ("observed") is what
+    the choice uses, so the recommended plan's value is the value of the policy that ships.
+    """
     import time
 
     from app.agents.evaluate_value import policy_nuisance
-    from app.agents.policy import SCORED_MODELS, best_cap, fixed_coverage, net_values
+    from app.agents.policy import (
+        SCORED_MODELS,
+        CandidatePolicy,
+        best_cap,
+        fixed_coverage,
+        net_values,
+        policy_arrays,
+    )
 
     n = len(pop.users)
     budget = spec.budget_per_user * n
     mu = policy_nuisance(models, test)
-    test_rows = np.flatnonzero(pop.test)
     fixed = {**fixed_coverage(pop, spec, ("constant",)), **policy["fixed_coverage"]}
     results, allocations = {}, {}
     for name in SCORED_MODELS:
@@ -220,12 +234,17 @@ def budget_stage(pop, policy: dict, test: pd.DataFrame, models, spec: RoundSpec,
         for scenario, limit in (("full", n), ("top_k", cap)):
             actions = allocate(values, pop.limits, budget, limit)
             allocations[name, scenario] = (values, actions)
+            rule = CandidatePolicy(model=name, strategy=scenario, cap_share=1.0 if scenario == "full" else limit / n,
+                                   budget_per_user=spec.budget_per_user)
+            shipped, plan = policy_arrays(models, test, test_limits, spec, test_outside, candidate=rule)
+            plan = {**plan, "users_with_coupon": int((shipped > 0).sum()),
+                    "actions": {spec.actions[a].name: int((shipped == a).sum()) for a in range(len(spec.actions))}}
             results[name][scenario] = {"cap": limit, **solution(values, pop, pop.effects[name], actions, budget, spec),
-                                       "observed": observed(test, actions[test_rows], mu, weights, n)}
+                                       "test_plan": plan, "observed": observed(test, shipped, mu, weights, n)}
 
     def winner(scenario: str) -> str:
-        # A model whose plan gives no one a coupon (K = 0 in B) is "no coupon", not a model to choose.
-        giving = [m for m in SCORED_MODELS if results[m][scenario]["users_with_coupon"] > 0] or list(SCORED_MODELS)
+        # A model whose shipped rule gives no test user a coupon is "no coupon", not a model to choose.
+        giving = [m for m in SCORED_MODELS if results[m][scenario]["test_plan"]["users_with_coupon"] > 0]             or list(SCORED_MODELS)
         return max(giving, key=lambda m: results[m][scenario]["observed"]["net_value"]["estimate"])
 
     chosen = {scenario: winner(scenario) for scenario in ("full", "top_k")}

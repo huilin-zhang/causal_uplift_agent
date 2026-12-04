@@ -4,10 +4,13 @@ altair==6.3.0
 econml==0.17.0
 h2o==3.46.0.12
 fastapi==0.142.2
+google-genai==2.34.0
 httpx==0.28.1
 joblib==1.6.0
 langgraph==1.2.12
 lightgbm==4.7.0
+llama-index-core==0.14.26
+llama-index-embeddings-google-genai==0.7.0
 markdown-it-py==4.3.0
 matplotlib==3.11.2
 mlflow==3.16.1

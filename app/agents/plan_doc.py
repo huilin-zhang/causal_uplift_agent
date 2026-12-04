@@ -282,8 +282,8 @@ def plan_markdown(spec: RoundSpec) -> str:
         plan = spec.follow_up_plan
         out.extend([
             "", f"## {user_section + 2}. Follow-up experiment", "",
-            "The second-round experiment tests whether the top-20% uplift policy improves 30-day retention "
-            "under the same coupon budget and coverage cap as the existing policy.", "",
+            "The second-round experiment tests whether the uplift policy recommended by stage 7 (Budget optimize) "
+            "improves 30-day retention against the existing policy, with the same coupon budget per customer.", "",
             f"[`{plan}`]({plan}.md)",
         ])
     return "\n".join(out).rstrip() + "\n"

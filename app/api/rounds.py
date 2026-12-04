@@ -5,11 +5,13 @@ from __future__ import annotations
 import pandas as pd
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import PlainTextResponse
+from fastapi.sse import EventSourceResponse, ServerSentEvent
 from pydantic import BaseModel, Field
 
 from app.agents.explain import explain
 from app.agents.ml_workflow import experiments_root, registry, score_release
 from app.agents.record import active_release, list_releases, read_json, release_folder, verify
+from app.core.config import get_settings
 
 router = APIRouter(prefix="/rounds", tags=["Rounds"])
 
@@ -54,15 +56,39 @@ def experiments():
                             for key, spec in registry().items()]}
 
 
+def _graph() -> bool:
+    return get_settings().get("explain", {}).get("engine") == "graph"
+
+
 @router.post("/explain")
 def explain_round(req: ExplainRequest):
-    if (req.experiment is None) != (req.release is None):
+    """Answer a question. With the graph engine, an experiment alone means its newest run, and a run alone is
+    looked up among the registered experiments (the same rules as the CLI and the web app)."""
+    if not _graph() and (req.experiment is None) != (req.release is None):
         raise HTTPException(422, "Provide both experiment and release to explain a specific round.")
     path = _folder(req.experiment, req.release) if req.experiment and req.release else None
     try:
-        return explain(experiments_root(), req.question, folder=path)
+        if path is not None or not _graph():
+            return explain(experiments_root(), req.question, folder=path)
+        return explain(experiments_root(), req.question, experiment=req.experiment, release=req.release,
+                       source="request" if req.experiment or req.release else None)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
+
+
+@router.post("/explain/stream", response_class=EventSourceResponse)
+def explain_round_stream(req: ExplainRequest):
+    """Server-sent events: stage (progress, repeated with elapsed seconds while a step waits), answer_delta
+    (verified text), reset (discard the text so far), then exactly one complete (the full result, with
+    page_links and the resolved scope) or error event."""
+    if req.experiment and req.release:
+        _folder(req.experiment, req.release)
+    from app.agents.explain_graph import explain_events
+
+    events = explain_events(experiments_root(), req.question, experiment=req.experiment, release=req.release,
+                            source="request" if req.experiment or req.release else None)
+    for event in events:
+        yield ServerSentEvent(data=event, event=event["type"])
 
 
 @router.post("/{experiment}/score")

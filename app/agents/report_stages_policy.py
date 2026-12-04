@@ -372,28 +372,71 @@ def _mix(item: dict, actions: list[str]) -> str:
     return " · ".join(f"{item['actions'].get(a, 0):,}" for a in actions[1:])
 
 
+def _tested(item: dict) -> dict:
+    """The plan's rule as it ships, run on the held-out test users alone (older releases: the all-N plan)."""
+    return item.get("test_plan", item)
+
+
+def _tested_count(plan: dict) -> int:
+    return plan["users_with_coupon"] if "users_with_coupon" in plan else int(round(plan["coverage"] * plan["eligible"]))
+
+
+def _test_users(stage: dict) -> int | None:
+    plan = next(iter(stage["models"].values()))["full"].get("test_plan")
+    return plan["eligible"] if plan else None
+
+
+def recommendation_reason(stage: dict) -> str:
+    """Why stage 7 recommends its strategy, as its rule decides it (budget_optimize.budget_stage).
+
+    Rule: top-k when the two strategies' net-value intervals overlap or top-k's value is at least the full budget's;
+    otherwise full budget. Top-k is meant to use fewer coupons, but when its cap does not bind it may not.
+    """
+    if not stage["intervals_overlap"]:
+        return "it has the higher observed net profit"
+    a, b = (_tested_count(_tested(stage["models"][stage["chosen"][s]][s])) for s in ("full", "top_k"))
+    text = "the two 95% intervals of net profit overlap, and on overlap the rule keeps top-k"
+    if b < a:
+        return text + f", which gives fewer test users a coupon ({b:,} against {a:,})"
+    text += (f". Here top-k does not use fewer coupons: it gives {b:,} test users a coupon against {a:,} under the "
+             "full budget")
+    model = stage["chosen"]["top_k"]
+    plan = _tested(stage["models"][model]["top_k"])
+    if "cap" in plan and b < plan["cap"]:
+        ranked = sorted((m for m, item in stage["models"].items() if _tested_count(_tested(item["full"]))),
+                        key=lambda m: -stage["models"][m]["full"]["observed"]["net_value"]["estimate"])
+        place = ranked.index(model) + 1 if model in ranked else None
+        order = {1: "first", 2: "second", 3: "third"}.get(place, f"number {place}")
+        text += (f". Its cap does not bind on the test users, so the recommended plan is the same plan as the "
+                 f"{label(model)}'s full-budget plan" + (f", which ranked {order} under strategy A" if place else "")
+                 + ". So here the top-k rule did not act as a careful tie-break")
+    return text
+
+
 def _all_contain_zero(stage: dict) -> bool:
     return all(item[s]["observed"]["net_value"]["lower"] <= 0 <= item[s]["observed"]["net_value"]["upper"]
-               for item in stage["models"].values() for s, _ in SCENARIOS if item[s]["users_with_coupon"])
+               for item in stage["models"].values() for s, _ in SCENARIOS if _tested_count(_tested(item[s])))
 
 
 def _summary(doc: Doc, stage: dict) -> None:
-    rows = ["| Optimization strategy | Model chosen | Users with a coupon | Budget used | Incremental retention, pp "
+    n_test = _test_users(stage)
+    rows = ["| Optimization strategy | Model chosen | Test users with a coupon | Budget used | Incremental retention, pp "
             "[95% CI] | Net profit, $/user [95% CI] | Total net profit, $ [95% CI] | Net iROI [95% CI] |",
             "|---|---|---|---|---|---|---|---|"]
     for scenario, _ in SCENARIOS:
         model = stage["chosen"][scenario]
         item = stage["models"][model][scenario]
-        seen = item["observed"]
+        seen, plan = item["observed"], _tested(item)
         total = seen["total_net_value"]
-        rows.append(f"| {_scenario_name(stage, scenario)} | {label(model)} | {item['users_with_coupon']:,} | "
-                    f"{money(item['reserved'], 0)} of {money(stage['budget'], 0)} | {ci(seen['incremental_retention'], 100, 2, '')} | "
+        used = (f"{money(plan['reserved_cost'], 0)} of {money(plan['budget'], 0)}" if "reserved_cost" in plan
+                else f"{money(item['reserved'], 0)} of {money(stage['budget'], 0)}")
+        rows.append(f"| {_scenario_name(stage, scenario)} | {label(model)} | {_tested_count(plan):,} | "
+                    f"{used} | {ci(seen['incremental_retention'], 100, 2, '')} | "
                     f"{ci(seen['net_value'], 1, 3, '')} | "
                     f"{total['estimate']:+,.0f} [{total['lower']:+,.0f}, {total['upper']:+,.0f}] | "
                     f"{ci(seen['net_iroi'], 1, 2, '') if seen['net_iroi'] else '—'} |")
     recommended = stage["recommended"]
-    why = ("the two 95% intervals of net profit overlap, so the strategy that uses fewer coupons is kept"
-           if stage["intervals_overlap"] else "it has the higher observed net profit")
+    why = recommendation_reason(stage)
     body = "\n".join([*rows, "",
                       f"**Recommendation:** strategy **{dict(SCENARIOS)[recommended]}** with model "
                       f"**{label(stage['chosen'][recommended])}**, allocated by the greedy budget optimizer ({why}).", "",
@@ -410,7 +453,11 @@ def _summary(doc: Doc, stage: dict) -> None:
                       "- **k:** the share of the N users who may get a coupon: the best coverage k* of stage 6 "
                       f"(k = {_share(stage['models'][stage['chosen']['top_k']]['top_k']['cap'], stage['users'])} "
                       f"of {stage['users']:,} = {stage['models'][stage['chosen']['top_k']]['top_k']['cap']:,} users).",
-                      "- All values are observed on the held-out test users, against giving no one a coupon."])
+                      "- All values are observed on the held-out test users, against giving no one a coupon."
+                      + (f" Each plan is the rule as it ships, run on the {n_test:,} test users alone: the full model, "
+                         f"at most k × {n_test:,} coupons, and a budget of {money(stage['budget_per_user'], 2)} × "
+                         f"{n_test:,}. The recommended plan is the candidate policy that stage 8 tests online, and its "
+                         "value here is the offline value of that policy." if n_test else "")])
     doc.box("Executive summary", esc(body))
 
 
@@ -474,8 +521,8 @@ def _greedy(doc: Doc, stage: dict, actions: list[str]) -> None:
     model = stage["shown_model"]
     item = stage["models"][model]
     doc.section("Greedy budget optimizer")
-    doc.text(f"**Result** ({label(model)})")
     n = stage["users"]
+    doc.text(f"**Result: planning view** ({label(model)}, all N = {n:,} users, the model's own expected values)")
     doc.table([{"Scenario": "A. Full budget, no coverage cap (k = 100%)" if s == "full" else
                 f"B. Top k% of users only (k = {_share(item['top_k']['cap'], n)} = {item['top_k']['cap']:,} users, "
                 "from stage 6)",
@@ -494,13 +541,14 @@ def _greedy(doc: Doc, stage: dict, actions: list[str]) -> None:
              "Y = 1, in percentage points.\n"
              "- **Net iROI** = net value / expected coupon cost: profit per US\\$1 of coupons actually redeemed, as "
              "in stage 6.\n"
-             "- These are the model's expected values. The held-out check of each model is in the model comparison "
-             "below.", raw=True)
+             "- **Planning view.** These are the model's own expected values over all N users (training users "
+             "scored by cross-fitted fold models). They are not the value of the rule as it ships: that value is "
+             "observed on the held-out test users, in the executive summary and the model comparison below.", raw=True)
     full, top = item["full"], item["top_k"]
     budget = stage["budget"]
     # B runs out of budget when it gives fewer than K coupons and has spent (almost) all of B.
     runs_out = top["users_with_coupon"] < top["cap"] and top["reserved"] >= 0.99 * budget
-    doc.text("**Conclusion**")
+    doc.text("**Conclusion (planning view: expected values over all N users)**")
     doc.text(esc(
         f"- **A. Full budget.** Spending the budget of {money(budget, 0)} gives coupons to "
         f"{full['users_with_coupon']:,} users ({full['users_with_coupon'] / n:.1%} of N), reserving "
@@ -589,9 +637,12 @@ def _comparison(doc: Doc, stage: dict, actions: list[str]) -> None:
     doc.text("- **Expected:** the model's own predicted values for its solution. Every model grades its own plan here, "
              "so these numbers favor overconfident models and cannot rank them.\n"
              "- **Observed:** the doubly robust (AIPW) estimate on the held-out test users, as in "
-             f"[stage 6 Tab 3]({stage_link(6, 'tab-3-score')}). Each test user gets the action of the model's "
-             "solution; the estimate uses their real outcome and real coupon cost. **Rank models by the observed net "
-             "value.**")
+             f"[stage 6 Tab 3]({stage_link(6, 'tab-3-score')}). The rule runs as it would ship, on the test users "
+             "alone: the full model's predictions, the same k as a share of the test users, and the same budget per "
+             "user. Each test user gets that rule's action; the estimate uses their real outcome and real coupon "
+             "cost. **Rank models by the observed net value.**")
+    doc.text("The all-N columns are the planning view: the same problem solved over all N users, with train users "
+             "scored by cross-fitted fold models. That mixed plan never ships, so it is not used to choose.")
     mix = f"Action mix ({' · '.join(a.removesuffix(' coupon') for a in actions[1:])})"
     n = stage["users"]
     for scenario, title in (("full", "A. Full budget, no coverage cap"), ("top_k", "B. Top k% of users only")):
@@ -607,9 +658,11 @@ def _comparison(doc: Doc, stage: dict, actions: list[str]) -> None:
                 name += ": cap not binding"
             rows.append({"Model": name,
                          **({"k (users)": f"{_share(s['cap'], n)} ({s['cap']:,})"} if scenario == "top_k" else {}),
-                         "Users with a coupon": f"{s['users_with_coupon']:,}", mix: _mix(s, actions),
-                         "Share of budget used": pct(s["budget_share"]),
-                         "Expected net value $": money(s["net_value"], 0),
+                         "All N: users with a coupon": f"{s['users_with_coupon']:,}", f"All N: {mix}": _mix(s, actions),
+                         "All N: share of budget used": pct(s["budget_share"]),
+                         "All N: expected net value $": money(s["net_value"], 0),
+                         **({"Test: users with a coupon": f"{_tested_count(s['test_plan']):,}",
+                             f"Test: {mix}": _mix(s["test_plan"], actions)} if "test_plan" in s else {}),
                          "Observed net value $/user [95% CI]": ci(seen["net_value"], 1, 3, ""),
                          "Observed incremental retention pp [95% CI]": ci(seen["incremental_retention"], 100, 2, ""),
                          "Observed net iROI [95% CI]": ci(seen["net_iroi"], 1, 2, "") if seen["net_iroi"] else "—"})

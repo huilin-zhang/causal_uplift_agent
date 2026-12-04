@@ -5,6 +5,6 @@ The language code (the Explainer in app/agents/explainer.py) asks
 built-in plugin. Code guide: section "LLM plugins" (sec:llm-plugins).
 """
 
-from app.llm.plugins import ContextPlugin, Passage, PluginSet, load_plugins, register_plugin
+from app.llm.plugins import ContextPlugin, Passage, PluginSet, RetrievalScope, load_plugins, register_plugin
 
-__all__ = ["ContextPlugin", "Passage", "PluginSet", "load_plugins", "register_plugin"]
+__all__ = ["ContextPlugin", "Passage", "PluginSet", "RetrievalScope", "load_plugins", "register_plugin"]

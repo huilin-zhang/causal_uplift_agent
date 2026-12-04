@@ -8,8 +8,8 @@
 # --- Experiment ---
 experiment_id: coupon_30d_retention
 name: coupon_30d_retention
-follow_up_plan: coupon_30d_retention_top20_02
-plan_version: v1.4-simulation
+follow_up_plan: coupon_30d_retention_top20_03
+plan_version: v1.5-simulation
 summary:
   background: >-
     A food delivery app plans to test a coupon campaign with {first_users:,} eligible customers in a large city.
@@ -268,19 +268,19 @@ max_psi: 0.20
 # --- Online policy test ---
 online:
   assignment_field: treatment_uplift
-  # The policy test's treatment (coupon_30d_retention_top20_02 section 2).
+  # The policy test's treatment (coupon_30d_retention_top20_03 section 2).
   treatment_definition: |-
     $$
     \text{treatment\_uplift} = \left\{
       \begin{aligned}
          0 &\quad \text{Incumbent coupon policy (control, } Z=0\text{)} \\
-         1 &\quad \text{Top-20\% uplift policy (treatment, } Z=1\text{)} \\
+         1 &\quad \text{Uplift policy recommended by stage 7 (treatment, } Z=1\text{)} \\
         -1 &\quad \text{Long-term no-coupon holdout} \\
         -2 &\quad \text{Randomized exploration}
       \end{aligned}
     \right.
     $$
-  # Outcomes of the policy test (coupon_30d_retention_top20_02 section 3) and their windows, in hours after
+  # Outcomes of the policy test (coupon_30d_retention_top20_03 section 3) and their windows, in hours after
   # treatment start. The 7-day policy test period is hours 0-168; "days 31-60 after the period ends" is 888-1608.
   # A label is mature label_lag_hours after its window ends. Weekly guardrails are read in every 7-day week.
   outcomes:
@@ -309,7 +309,7 @@ online:
        window: "Monitored over the whole test, week by week (days 0–97); tickets per 1,000 assigned users in each 7-day week"}
     - {name: post_campaign_order_rate_31_90d, category: Long-term, label: Post-campaign order rate, start_hours: 888,
        end_hours: 2328, window: "Days 31–90 after the policy test period ends (days 38–97)"}
-  # Sized by power analysis (see coupon_30d_retention_top20_02 section 6.2): the primary analysis needs about
+  # Sized by power analysis (see coupon_30d_retention_top20_03 section 6.2): the primary analysis needs about
   # 225,000-236,000 users to detect +0.3 pp with 80% power at a two-sided 5% level; 240,000 leaves a margin.
   users: 240000
   # Smallest all-user lift worth detecting: about half the optimizer's predicted lift, because offline
@@ -328,3 +328,18 @@ online:
 # --- Monitoring ---
 weekly_users: 20000
 monitoring_weeks: 6
+# Stage 9 checks (09_monitor.md): feature PSI above psi_watch is watched (above max_psi it is drift); KS distance;
+# coupon-mix PSI against the online test's candidate arm; sparse areas (distance to the 10th nearest training user
+# above the training 99th percentile); a domain classifier's AUC; and the human-review cap on predicted effects.
+monitor:
+  psi_watch: 0.10
+  max_ks: 0.10
+  max_mix_psi: 0.10
+  holdout_tolerance: 0.01
+  propensity_extreme: 0.95
+  max_extreme_share: 0.05
+  sparse_neighbors: 10
+  sparse_quantile: 0.99
+  max_sparse_share: 0.05
+  max_domain_auc: 0.60
+  extreme_effect_quantile: 0.99

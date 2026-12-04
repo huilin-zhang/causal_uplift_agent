@@ -145,11 +145,13 @@ class FittedModels:
         low, high = self.forest.effect_interval(frame[list(self.features)].to_numpy(float), T0=0, T1=arm, alpha=0.05)
         return low.ravel(), high.ravel()
 
-    def economics(self, frame: pd.DataFrame, limits: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    def economics(self, frame: pd.DataFrame, limits: np.ndarray,
+                  name: str | None = None) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """(extra gross value, expected coupon cost, predicted effect of model `name`; the selected model if None)."""
         x = frame[list(self.features)]
         gross = np.column_stack([model.predict(x) for model in self.gross_models])
         cost = np.column_stack([np.zeros(len(x))] + [model.predict(x) for model in self.cost_models])
-        return gross - gross[:, :1], np.clip(cost, 0, limits), self.predict(frame)[1]
+        return gross - gross[:, :1], np.clip(cost, 0, limits), self.predict(frame, name)[1]
 
 
 def split(frame: pd.DataFrame, seed: int) -> tuple[pd.DataFrame, ...]:

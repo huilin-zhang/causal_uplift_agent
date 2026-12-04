@@ -11,12 +11,14 @@ from __future__ import annotations
 
 from zoneinfo import ZoneInfo
 
+import numpy as np
 import pandas as pd
 
 from app.agents.report_charts import GUARDRAIL_COLORS, maturity_timeline, weekly_guardrail_chart
 from app.agents.report_fmt import label, money, pct, when
 from app.agents.report_format import Doc, esc_money, plan_link
 from app.agents.report_stages import Context
+from app.agents.report_stages_policy import recommendation_reason
 
 DECISION_TEXT = {
     "advance": "The primary lift is above zero and every guardrail holds, so the plan's rule says advance one "
@@ -29,6 +31,7 @@ DECISION_TEXT = {
 }
 ARMS = (("Candidate", "Z = 1", "1"), ("Incumbent", "Z = 0", "0"), ("Long-term holdout", "−1", "-1"),
         ("Exploration", "−2", "-2"))
+STRATEGY_NAMES = (("top_k", "top-k"), ("full", "the full budget"))
 WEEKLY_UNITS = {"cancellation_rate_7d": ("pp of orders", 100, 2), "refund_rate_7d": ("pp of completed orders", 100, 2),
                 "average_profit_per_user": ("$ per user", 1, 3), "manual_support_ticket_volume": ("per 1,000 users", 1, 2)}
 
@@ -109,6 +112,14 @@ def online_test(doc: Doc, ctx: Context) -> None:
         doc.tab("2 Cannibalization and interference")
         cannibalization(doc, ctx)
         interference(doc, ctx)
+    from app.agents.report_stages_online_extra import baseline_tab, context_tab
+
+    if "context" in online:
+        doc.tab("3 Context and treatment history")
+        context_tab(doc, ctx)
+    if "against_baseline" in online:
+        doc.tab("4 Against the prediction baseline")
+        baseline_tab(doc, ctx)
 
 
 def _outcomes(ctx: Context) -> dict[str, dict]:
@@ -178,7 +189,8 @@ def treatment(doc: Doc, ctx: Context) -> None:
              "never compete for the same money.")
     shares, caps = online.get("planned_shares", {}), online.get("resource_caps", {})
     counts = online["audit"]["allocation"]["counts"]
-    role = {"Candidate": "Uplift model + net-value policy + budget optimizer (stages 4–7)",
+    role = {"Candidate": "Stage 7's recommended policy: the model and strategy chosen in Budget optimize, frozen before "
+                         "randomization (section 2)",
             "Incumbent": f"Current policy: risk ranking, fixed {design.get('incumbent_action', '15% coupon')} "
                          f"for the top {spec.get('coverage', 0.2):.0%}",
             "Long-term holdout": "No coupon; a clean 'did nothing' benchmark for both policies",
@@ -198,58 +210,38 @@ def treatment(doc: Doc, ctx: Context) -> None:
         ("Unit of randomization", "User, by a stable hash of the user ID with a fixed salt; each user stays in "
                                   "one arm for the whole test"),
         ("Budget per assigned user", money(spec.get("budget_per_user"))),
-        ("Coverage cap per policy arm", pct(spec.get("coverage"), 0)),
+        ("Coverage cap per policy arm", _caps(ctx)),
         ("Assigned (UTC)", when(stage.get("assigned_time"))),
         ("Early read: primary outcome mature (UTC)", when(design.get("early_read"))),
         ("Final read: long-window guardrail mature (UTC)", when(stage.get("final_read"))),
         ("Pre-period covariate for CUPED", design.get("covariate") or spec.get("cuped") or "—"))])
-    doc.text("**To consider in later rounds.** This test keeps the treatment simple. Two extensions are left for "
-             "later:\n\n"
-             "- **Context-based treatment effect.** The coupon effect can change with context: season, holidays, a "
-             "large promotion, weather, delivery capacity. This test runs in one 7-day policy test period, so its "
-             "result holds for that week only. A later round should estimate how the effect changes with these "
-             "context features.\n"
-             "- **Treatment history.** Each user gets one coupon round in this test, so past coupons are not part of "
-             "the treatment or the model. A user's coupon history can change how they respond to the next coupon. "
-             "The refreshed snapshot records each user's coupon history so the next round can include it.")
+    doc.text("**To consider in later rounds.** This test keeps the treatment simple: one 7-day policy test period, and "
+             "one coupon round per user. Tab 3 covers the two extensions for later rounds: a context-aware treatment "
+             "(the effect changes with season, holidays, promotions, weather or delivery capacity), and controlling "
+             "for each user's coupon history.")
+
+
+def _caps(ctx: Context) -> str:
+    design, spec = ctx.record["online"].get("design", {}), ctx.spec
+    candidate = ctx.record.get("candidate_policy")
+    incumbent = design.get("incumbent_coverage_cap", spec.get("coverage"))
+    if not candidate:
+        return pct(design.get("coverage_cap", spec.get("coverage")), 0)
+    own = ("100%: stage 7 recommends the full-budget strategy" if candidate["strategy"] == "full" else
+           f"{candidate['cap_share']:.1%}")
+    return f"Candidate: stage 7's cap for its recommended strategy ({own}). Incumbent: {pct(incumbent, 0)}"
 
 
 def candidate_policy(doc: Doc, ctx: Context) -> None:
-    record, spec = ctx.record, ctx.spec
+    record = ctx.record
     online = record["online"]
-    selection = record.get("model_selection", {})
-    selected = selection.get("selected", "")
-    offline = record.get("offline_policy", {})
-    held_out = record["stages"].get("Budget optimize", {}).get("candidate", {})
-    doc.section("2 · Candidate policy under test", "Chosen in stages 6 and 7 and frozen before randomization. Values "
-                "are the held-out (offline) estimates from those stages, against giving no one a coupon.")
-    cap = held_out.get("cap")
-    users = sum(v for k, v in held_out.get("actions", {}).items() if k != "0")
-    binds = ("the coverage cap binds first" if cap and users >= cap else "the budget binds first"
-             if held_out.get("budget_utilization", 0) > 0.99 else "neither the cap nor the budget binds")
-    rule = selection.get("selection_rule", "")
-    rule = (rule[0].lower() + rule[1:]).replace("DR loss", "doubly robust loss") if rule else ""
-    gain, versus, roi = offline.get("candidate_profit"), offline.get("profit_difference"), offline.get("net_roi")
-    doc.table([{"Item": k, "Value": v} for k, v in (
-        ("Policy", f"Net-value score policy: each user's best action (highest predicted net value), top "
-                   f"{spec.get('coverage', 0):.0%} of users (coverage cap), coupons allocated by the greedy budget "
-                   "optimizer"),
-        ("Budget use", f"{money(spec.get('budget_per_user'))} per assigned user; {binds}, so "
-                       f"{held_out.get('budget_utilization', 0):.0%} of the budget is reserved"),
-        ("Model the policy is based on", f"{label(selected)} (selected in stage 4 by the {rule})" if rule else label(selected)),
-        ("Net value", (f"{signed(gain['estimate'], 3).replace('+', '+$').replace('−', '−$')} per user "
-                       f"[{signed(gain['lower'], 3)}, {signed(gain['upper'], 3)}] against no coupon"
-                       + (f"; {signed(versus['estimate'], 3).replace('+', '+$').replace('−', '−$')} per user against "
-                          f"the incumbent (lower 95% limit {signed(versus['lower'], 3).replace('+', '+$').replace('−', '−$')})"
-                          if versus else "")) if gain else "—"),
-        ("Net incremental ROI", f"{interval(roi, 1)}: net value per $1 of coupon cost" if roi else "—"))])
+    candidate = record.get("candidate_policy")
     stage7 = record["stages"].get("Budget optimize", {})
-    recommended = stage7.get("recommended")
-    chosen = (stage7.get("chosen") or {}).get(recommended) if recommended else None
-    if chosen and chosen != selected:
-        doc.note(f"Stage 7 recommends strategy {recommended.replace('_', '-')} with {label(chosen)}. The online test "
-                 f"runs the frozen policy above ({label(selected)}, {spec.get('coverage', 0):.0%} coverage cap), as the "
-                 "plan fixed it before randomization; the stage 7 choice is not what was tested.", "WARNING")
+    doc.section("2 · Candidate policy under test")
+    if candidate and stage7.get("models"):
+        _candidate_table(doc, ctx, candidate, stage7)
+    else:
+        doc.note("This round has no frozen candidate policy from stage 7.")
     doc.text("**Which users are chosen, and what each gets.** Logged for every user in the two policy arms at "
              "decision time (plan section 4).")
     saved = online.get("logged_columns", {})
@@ -278,6 +270,113 @@ def candidate_policy(doc: Doc, ctx: Context) -> None:
         rows.append({"Variable": f"`{names}`", "Meaning": meaning,
                      "Saved in this round": f"✓ `{table}`" if ok else "× Planned, not saved yet"})
     doc.table(rows)
+
+
+def _usd(value: float, digits: int = 3) -> str:
+    text = signed(value, digits)
+    return f"{text[0]}${text[1:]}"
+
+
+def _candidate_table(doc: Doc, ctx: Context, candidate: dict, stage7: dict) -> None:
+    """Section 2: the frozen candidate is stage 7's recommended strategy and model; values are stage 7's."""
+    record, spec = ctx.record, ctx.spec
+    actions = record["actions"]
+    strategy, model = candidate["strategy"], candidate["model"]
+    item = stage7["models"][model][strategy]
+    seen = item["observed"]
+    n = stage7["users"]
+    options = [(m, s) for m, per in stage7["models"].items() for s in ("full", "top_k") if per[s].get("test_plan", per[s])["users_with_coupon"]]
+    doc.text("The candidate is the policy that stage 7 (Budget optimize) recommends. It is frozen before "
+             "randomization: the online test, the monitoring weeks (stage 9) and the scoring API all serve this same "
+             "policy. Values below are stage 7's, for its recommended strategy and model: the rule as it ships, on "
+             + (f"the {item['test_plan']['eligible']:,} held-out test users, unless marked." if "test_plan" in item
+                else f"its {n:,} users."))
+    if strategy == "top_k":
+        how = ("Top-k: the greedy budget optimizer gives coupons to at most k users, k = the model's own best coverage "
+               "from stage 6. (The other strategy, full budget, has no coverage cap.)")
+    else:
+        how = ("Full budget: the greedy budget optimizer gives coupons until the budget is used, with no coverage cap. "
+               "(The other strategy, top-k, caps the users at the model's best coverage from stage 6.)")
+    why = " Stage 7 recommends it because " + recommendation_reason(stage7)
+    cap_arm = stage7["models"][model].get("cap_arm")
+    if strategy == "top_k":
+        cap = (f"{candidate['cap_share']:.1%} of users ({item['cap']:,} of the {n:,} first-experiment users), frozen as a "
+               "share and applied to each cohort."
+               + (f" Stage 6 set it from the {label(model)}'s best coverage for the {actions[int(cap_arm)]}"
+                  if cap_arm is not None else ""))
+    else:
+        cap = "None (100% of users): the budget is the only limit"
+    tested = item.get("test_plan")
+    if tested:
+        n_test = tested["eligible"]
+        with_coupon, cap_test = tested["users_with_coupon"], tested["cap"]
+        share = tested["budget_utilization"]
+        binds = ("the cap binds first" if strategy == "top_k" and with_coupon >= cap_test else
+                 "the budget binds first" if share > 0.99 else "neither binds")
+        mix = (f"Held-out test users ({n_test:,}), the rule as it ships: "
+               + ", ".join(f"{tested['actions'].get(name, 0) / n_test:.1%} {name.lower() if i == 0 else name}"
+                           for i, name in enumerate(actions))
+               + f". Planning view over all {n:,} users (training users scored by cross-fitted fold models): "
+               + ", ".join(f"{item['actions'].get(name, 0) / n:.1%} {name.lower() if i == 0 else name}"
+                           for i, name in enumerate(actions)))
+    else:
+        with_coupon, share = item["users_with_coupon"], item["budget_share"]
+        binds = ("the cap binds first" if strategy == "top_k" and with_coupon >= item["cap"] else
+                 "the budget binds first" if share > 0.99 else "neither binds")
+        mix = ", ".join(f"{item['actions'].get(name, 0) / n:.1%} {name.lower() if i == 0 else name}"
+                        for i, name in enumerate(actions))
+    rule = (f"A coupon counts only if the {label(model)} predicts it raises the primary outcome. Among those, the "
+            "greedy optimizer ranks user-coupon pairs by predicted net value (extra gross value − coupon cost, from "
+            "the shared value and cost models) per dollar of coupon, and gives each user at most one coupon until the "
+            "cap or the budget is reached. Users outside the training range get no coupon. So the "
+            f"{label(model)} decides which coupons are eligible; the value and cost models decide the order")
+    doc.table([{"Item": k, f"Value (stage 7, {ctx.release})": v} for k, v in (
+        ("Strategy", how + why),
+        ("Model the policy is based on", f"{label(model)}: the model with the highest net value among the "
+                                         f"{len(stage7['models'])} models under {dict(STRATEGY_NAMES)[strategy]}, on "
+                                         "the held-out test users"),
+        ("Rule per user", rule),
+        ("Coverage cap", cap),
+        ("Budget", f"{money(candidate['budget_per_user'])} per assigned user; {share:.1%} reserved in "
+                   f"stage 7 ({binds})"),
+        ("Coupon mix in stage 7", mix),
+        ("Net value", f"{_usd(seen['net_value']['estimate'])} per user [{signed(seen['net_value']['lower'], 3)}, "
+                      f"{signed(seen['net_value']['upper'], 3)}] against no coupon"),
+        ("Net incremental ROI", f"{interval(seen['net_iroi'], 1)}: net value per $1 of coupon cost"
+         if seen.get("net_iroi") else "—"),
+        ("Version ID", "`<release>/<model>@<model hash>+<policy hash>`: the first 12 characters of the SHA-256 of "
+                       "`model.joblib` and of `candidate_policy.json` (the frozen strategy, model and cap). "
+                       "`model.joblib` holds every model, so the policy file's hash is needed to name the policy. "
+                       "Logged for every policy-arm user in `online_assignments.model_version`, and with the MLflow "
+                       "registered model version" + (f". This round: `{record['online']['model_version']}`"
+                                                    if record["online"].get("model_version") else "")))])
+    def gives(plan: dict) -> bool:
+        return bool(plan.get("test_plan", plan)["users_with_coupon"])
+
+    half = [(per[s]["observed"]["net_value"]["upper"] - per[s]["observed"]["net_value"]["lower"]) / 2
+            for per in stage7["models"].values() for s in ("full", "top_k") if gives(per[s])]
+    values = sorted((per[s]["observed"]["net_value"]["estimate"] for per in stage7["models"].values()
+                     for s in ("full", "top_k") if gives(per[s])), reverse=True)
+    text = (f"These values come from the same test users on which stage 7 picked this policy out of {len(options)} "
+            f"({len(stage7['models'])} models × 2 strategies, among those that give any coupon), so they are likely "
+            "too high.")
+    if half and len(values) > 1 and float(np.mean(half)) > values[0] - values[1]:
+        text += (f" The options cannot be told apart on these users: their intervals are about ±${np.mean(half):.2f} "
+                 "per user, wider than the gaps between them.")
+    doc.text(text + " The online test gives the unbiased read.")
+    incumbent = record["online"].get("design", {}).get("incumbent_coverage_cap", spec.get("coverage", 0.2))
+    own = candidate["cap_share"]
+    if abs(own - incumbent) > 1e-9:
+        doc.text(f"**What the comparison with the incumbent measures.** The candidate covers at most {own:.0%} of users "
+                 f"and the incumbent {incumbent:.0%}. The online test compares the two policies as wholes: who gets a "
+                 "coupon, which coupon, and how many users get one. It does not separate better targeting from "
+                 + ("lower" if own < incumbent else "higher") + " coverage.")
+    doc.text("**How the model and the order relate.** The model only decides which coupons are eligible (predicted "
+             "effect above 0). The shared value and cost models decide the order in which the optimizer gives them. "
+             + ("The cap k comes from ranking users on the model's own effect for one coupon"
+                + (f" (the {actions[int(cap_arm)]})" if cap_arm is not None else "")
+                + ", but the greedy order is different. " if strategy == "top_k" else "")
+             + "Stage 5 (Evaluate) checks the model's own effect ranking, which is not the order this policy uses.")
 
 
 def outcome_windows(doc: Doc, ctx: Context) -> None:

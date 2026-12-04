@@ -2,7 +2,7 @@
 
 > Generated from `plan.yaml` by `python -m pipelines.run_pipeline render-plan coupon_30d_retention`. Edit `plan.yaml`, not this file.
 
-Experiment `coupon_30d_retention` · plan version `v1.4-simulation` · simulated data (`experiments.coupon_30d_retention.data.simulator:CouponSimulator`, seed 20261124)
+Experiment `coupon_30d_retention` · plan version `v1.5-simulation` · simulated data (`experiments.coupon_30d_retention.data.simulator:CouponSimulator`, seed 20261124)
 
 ## Background
 
@@ -236,6 +236,6 @@ Report each applicable metric separately for each experiment arm.
 
 ## 6. Follow-up experiment
 
-The second-round experiment tests whether the top-20% uplift policy improves 30-day retention under the same coupon budget and coverage cap as the existing policy.
+The second-round experiment tests whether the uplift policy recommended by stage 7 (Budget optimize) improves 30-day retention against the existing policy, with the same coupon budget per customer.
 
-[`coupon_30d_retention_top20_02`](coupon_30d_retention_top20_02.md)
+[`coupon_30d_retention_top20_03`](coupon_30d_retention_top20_03.md)

@@ -13,13 +13,13 @@ from app.agents.estimate_models import FittedModels
 from app.agents.estimate_segments import engagement
 from app.agents.etl import extract
 from app.agents.online_test import mean_difference
-from app.agents.policy import policy_arrays
+from app.agents.policy import CandidatePolicy, policy_arrays, positive_share
 from app.agents.record import save_frame, save_trial
 from app.agents.treatment_assignment import randomize, stable_uniform
 
 
 def monitor(reference: pd.DataFrame, current: pd.DataFrame, online: dict, models: FittedModels,
-            spec: RoundSpec) -> dict:
+            spec: RoundSpec, candidate: CandidatePolicy) -> dict:
     _, drift = support(reference, current, spec.features)
     flags = []
     if drift["outside_share"] > spec.max_ood:
@@ -30,8 +30,8 @@ def monitor(reference: pd.DataFrame, current: pd.DataFrame, online: dict, models
     if online.get("decision") == "revert":
         flags.append({"metric": "randomized policy effects", "action": "Pause and review verified rollback"})
     flags.extend({"metric": "online check", "action": alert} for alert in online.get("alerts", []))
-    current_scores = models.predict(current)[1]
-    reference_scores = models.predict(reference)[1]
+    current_scores = models.predict(current, candidate.model)[1]
+    reference_scores = models.predict(reference, candidate.model)[1]
     return {**drift, "status": "investigate" if flags else "pass", "alerts": flags,
             "owner": "Experiment reviewer", "online_decision": online.get("decision"),
             "mature_randomized_effects": online.get("effects"),
@@ -64,11 +64,15 @@ def _alerts(weeks: list[dict], spec: RoundSpec, probabilities: np.ndarray) -> li
 
 
 def weekly_monitoring(reference: pd.DataFrame, models: FittedModels, adapter: ExperimentAdapter, spec: RoundSpec,
-                      start: pd.Timestamp, serve_candidate: bool, save_to: Path | None = None) -> dict:
+                      start: pd.Timestamp, serve_candidate: bool, save_to: Path | None = None, *,
+                      candidate: CandidatePolicy, model_version: str = "") -> dict:
     """Simulated production weeks after the policy test: data, treatment, effect and policy monitors.
 
     With `save_to` (the release's data folder), each week's users and trial are saved there as
     week<w>_snapshot, week<w>_assignments, week<w>_delivery and week<w>_outcomes (.parquet).
+
+    The serving policy is the online test's candidate policy (stage 7's recommendation, `candidate`) when the
+    online test advanced, otherwise the incumbent; `model_version` is the version ID the online test logged.
 
     Users come from the adapter's own generative process with fixed seeds; nothing is shifted on purpose.
     Each weekly cohort is read when its primary label matures; its long-window label is read only if it has
@@ -97,7 +101,8 @@ def weekly_monitoring(reference: pd.DataFrame, models: FittedModels, adapter: Ex
         serving = assigned["group"].eq(1).to_numpy()
         cohort = frame.loc[serving]
         actions, plan = policy_arrays(models, cohort, adapter.limits(cohort), spec, outside[serving],
-                                      incumbent=not serve_candidate)
+                                      candidate=candidate, incumbent=not serve_candidate)
+        positive = positive_share(models, cohort, adapter.limits(cohort), outside[serving], candidate)
         assigned.loc[serving, "action"] = actions
         explore = assigned["group"].eq(-2).to_numpy()
         # Exploration uses the design probabilities over actions the user is eligible for, as in run_online.
@@ -127,7 +132,7 @@ def weekly_monitoring(reference: pd.DataFrame, models: FittedModels, adapter: Ex
         long_read = cutoff + pd.Timedelta(hours=spec.long_hours + spec.label_lag_hours)
         lift = mean_difference(live["outcome"], holdout["outcome"])
         cost = mean_difference(live["cost"], holdout["cost"])
-        _, predicted = models.predict(live)
+        _, predicted = models.predict(live, candidate.model)
         treated = live["action"].to_numpy() > 0
         chosen = predicted[np.arange(len(live)), live["action"].to_numpy(int)]
         segments = {}
@@ -156,7 +161,7 @@ def weekly_monitoring(reference: pd.DataFrame, models: FittedModels, adapter: Ex
                               explored.reindex(range(len(spec.actions)), fill_value=0).min()),
                           "delivery_failure": float(1 - live.loc[treated, "delivered"].eq(True).mean())
                           if treated.any() else 0.0,
-                          "budget_utilization": plan["budget_utilization"]},
+                          "budget_utilization": plan["budget_utilization"], "positive_share": positive},
             "effect": {"lift_vs_holdout": lift, "cumulative_lift": cumulative_lift,
                        "profit_vs_holdout": mean_difference(live["profit"], holdout["profit"]),
                        "predicted_effect_treated": float(chosen[treated].mean()) if treated.any() else None,
@@ -166,7 +171,9 @@ def weekly_monitoring(reference: pd.DataFrame, models: FittedModels, adapter: Ex
                        if cost and lift and lift["effect"] > 0 else None,
                        "long_vs_holdout": mean_difference(live["long_outcome"], holdout["long_outcome"]),
                        "cumulative_long": cumulative_long}})
-    return {"serving_policy": "Candidate" if serve_candidate else "Incumbent", "read_at": read_at.isoformat(),
+    return {"serving_policy": "Candidate" if serve_candidate else "Incumbent",
+            "model_version": model_version if serve_candidate else "incumbent rule",
+            "candidate_policy": candidate.as_dict(), "read_at": read_at.isoformat(),
             "looks": spec.monitoring_weeks, "cumulative_confidence": 1 - 0.05 / spec.monitoring_weeks,
             "weeks": weeks, "alerts": _alerts(weeks, spec, probabilities),
             "thresholds": {"max_ood": spec.max_ood, "max_psi": spec.max_psi, "harm_margin": spec.online.harm_margin,

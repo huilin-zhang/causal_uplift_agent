@@ -131,7 +131,7 @@ def markdown(record: dict) -> str:
 # beside it (<stem>.<name>.svg / .vl.json / .csv). Each file holds the same sections as the stage page of the
 # web app, which draws these files and nothing else; the Explain step's RAG index cites them one section at a time.
 # Format: app/agents/report_format.py. Builders: app/agents/report_stages.py, report_stages_policy.py (6, 7),
-# report_stages_online.py (8) and report_stages_decide.py (9, 10).
+# report_stages_online.py (8), report_stages_monitor.py (9) and report_stages_decide.py (10).
 
 # manifest "report_format": 2 = one file per stage page; 3 = Monitor is stage 9 and Record stage 10 (09_monitor.md,
 # 10_record.md). Releases without it were written before the stage files held the pages.
@@ -165,6 +165,7 @@ def stage_file(manifest: dict, stage: str) -> str:
 def _builders():
     from app.agents import report_stages as early
     from app.agents import report_stages_decide as late
+    from app.agents import report_stages_monitor as monitor
     from app.agents import report_stages_online as online
     from app.agents import report_stages_policy as decide
 
@@ -174,7 +175,7 @@ def _builders():
         (early.diagnostics, ("stages", "Data diagnose")), (early.estimate, ("stages", "Estimate")),
         (early.evaluate, ("record", "evaluation")), (decide.policy, ("stages", "Policy")),
         (decide.budget, ("stages", "Budget optimize")), (online.online_test, ("record", "online")),
-        (late.monitoring, ("record", "monitoring")), (late.record_stage, None),
+        (monitor.monitoring, ("record", "monitoring")), (late.record_stage, None),
     )
 
 

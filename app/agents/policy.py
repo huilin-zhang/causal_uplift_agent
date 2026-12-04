@@ -8,7 +8,7 @@ estimates on the held-out test users only, the one group whose outcomes no model
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 import pandas as pd
@@ -265,23 +265,93 @@ def score_curves(pop: Population, test: pd.DataFrame, train: pd.DataFrame, model
             "harm_margin": spec.online.harm_margin}
 
 
-# Frozen candidate policy (used by the online test and the release scorer) ------------------------
+# Frozen candidate policy (used by the online test, monitoring and the release scorer) -----------
+
+CANDIDATE_FILE = "candidate_policy.json"
+
+
+@dataclass(frozen=True)
+class CandidatePolicy:
+    """The policy the online test runs as its candidate arm and monitoring serves: stage 7's recommendation.
+
+    The coverage cap is frozen as a share (cap_share), not a count, so it applies to a cohort of any size:
+    at most floor(cap_share × users) users of a cohort get a coupon, within budget_per_user × users.
+    """
+
+    model: str                    # the uplift model whose effect signs decide which coupons are eligible
+    strategy: str                 # "top_k" (cap from stage 6) or "full" (no coverage cap)
+    cap_share: float              # 1.0 for the full-budget strategy
+    budget_per_user: float
+    source: str = "Budget optimize"
+    selected_on: str = "test users"
+    positive_share: dict = field(default_factory=dict)   # share of users with a positive net value: all N, test
+
+    def cap(self, users: int) -> int:
+        return int(np.floor(self.cap_share * users + 1e-9))
+
+    def as_dict(self) -> dict:
+        return {"model": self.model, "strategy": self.strategy, "cap_share": self.cap_share,
+                "budget_per_user": self.budget_per_user, "source": self.source, "selected_on": self.selected_on,
+                "positive_share": dict(self.positive_share)}
+
+    @classmethod
+    def from_dict(cls, data: dict) -> CandidatePolicy:
+        return cls(**{key: data[key] for key in ("model", "strategy", "cap_share", "budget_per_user")},
+                   **{key: data[key] for key in ("source", "selected_on", "positive_share") if key in data})
+
+
+def candidate_from_budget(stage: dict, pop: Population, spec: RoundSpec) -> CandidatePolicy:
+    """Freeze stage 7's recommended strategy and model as the candidate policy.
+
+    Raises ValueError when the recommended plan gives no one a coupon: the online test then has no candidate to
+    run, and the stage 4 model at the plan's cap is not a fallback.
+    """
+    strategy = stage["recommended"]
+    model = stage["chosen"][strategy]
+    plan = stage["models"][model][strategy]
+    if plan.get("test_plan", plan)["users_with_coupon"] == 0:
+        raise ValueError(f"Stage 7 recommends {strategy} with {model}, which gives no user a coupon; "
+                         "there is no candidate policy to test.")
+    users = len(pop.users)
+    values = net_values(pop.effects[model], pop.gross, pop.cost, pop.outside)
+    positive = (values[:, 1:] > 0).any(axis=1)
+    return CandidatePolicy(model=model, strategy=strategy, cap_share=1.0 if strategy == "full" else plan["cap"] / users,
+                           budget_per_user=spec.budget_per_user,
+                           positive_share={"all": float(positive.mean()), "test": float(positive[pop.test].mean())})
+
+
+def positive_share(models: FittedModels, frame: pd.DataFrame, limits: np.ndarray, outside: np.ndarray,
+                   candidate: CandidatePolicy) -> float:
+    """Share of a cohort with at least one coupon of positive net value under the candidate (a description)."""
+    gross, cost, effects = models.economics(frame, limits, candidate.model)
+    return float((net_values(effects, gross, cost, outside)[:, 1:] > 0).any(axis=1).mean()) if len(frame) else 0.0
+
 
 def policy_arrays(models: FittedModels, frame: pd.DataFrame, limits: np.ndarray, spec: RoundSpec,
-                  outside: np.ndarray, *, incumbent: bool = False, log: dict | None = None) -> tuple[np.ndarray, dict]:
-    """The frozen policy's action per user. With `log`, also fills log["effects"] (predicted effect of each
-    coupon), log["reason"] (why the user got or did not get a coupon) and log["priority"] (greedy order)."""
-    gross, cost, effects = models.economics(frame, limits)
+                  outside: np.ndarray, *, candidate: CandidatePolicy | None, incumbent: bool = False,
+                  log: dict | None = None) -> tuple[np.ndarray, dict]:
+    """The frozen policy's action per user: the candidate policy, or with incumbent=True the incumbent.
+
+    The candidate uses its own model's effects and the same net values as stage 7 (net_values), with
+    floor(cap_share × users) coupons at most and budget_per_user × users. The incumbent gives the incumbent action
+    to the highest risk scores, at most the plan's coverage share. With `log`, also fills log["effects"]
+    (predicted effect of each coupon), log["reason"] (why the user got or did not get a coupon) and
+    log["priority"] (greedy order).
+    """
+    if not incumbent and candidate is None:
+        raise ValueError("The candidate policy needs a CandidatePolicy (stage 7's recommendation).")
+    gross, cost, effects = models.economics(frame, limits, None if incumbent else candidate.model)
     net = gross - cost
-    budget = spec.budget_per_user * len(frame)
-    cap = int(np.floor(spec.coverage * len(frame)))
-    values = net.copy()
     if incumbent:
-        values[:] = 0
+        budget = spec.budget_per_user * len(frame)
+        cap = int(np.floor(spec.coverage * len(frame)))
+        values = np.zeros_like(net)
         values[:, spec.online.incumbent_action] = risk_scores(models, frame)
+        values[outside, :] = 0
     else:
-        values[effects <= 0] = 0.0
-    values[outside, :] = 0
+        budget = candidate.budget_per_user * len(frame)
+        cap = candidate.cap(len(frame))
+        values = net_values(effects, gross, cost, outside)
     if log is None:
         actions = allocate(values, limits, budget, cap)
     else:

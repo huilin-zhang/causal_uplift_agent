@@ -207,9 +207,26 @@ def test_round_has_independent_populations_and_pending_early_read(release):
     assert len(over_time["weekly"]) == 14 and over_time["weekly"][-1]["days"] == 6
     assert {"windows", "total", "deadweight", "basket"} <= set(record["online"]["cannibalization"])
     assert list(record["stages"])[-2:] == ["Monitor", "Record"]
-    for plan in record["online"]["resource_caps"].values():
+    # The candidate arm runs stage 7's recommended policy, capped at its own share; the incumbent at the plan's 20%.
+    caps = {"Candidate": record["candidate_policy"]["cap_share"], "Incumbent": 0.20}
+    for arm, plan in record["online"]["resource_caps"].items():
         assert plan["reserved_cost"] <= plan["budget"]
-        assert plan["coverage"] <= 0.20
+        assert plan["coverage"] <= caps[arm] + 1e-9
+    assert record["online"]["design"]["coverage_cap"] == record["candidate_policy"]["cap_share"]
+    # The frozen candidate: stage 7's recommended strategy and model, named by both hashes everywhere it serves.
+    budget = record["stages"]["Budget optimize"]
+    candidate = record["candidate_policy"]
+    assert candidate["strategy"] == budget["recommended"] and candidate["model"] == budget["chosen"][candidate["strategy"]]
+    version = (f"{release.name}/{candidate['model']}@{manifest['artifacts']['model.joblib'][:12]}"
+               f"+{manifest['artifacts']['candidate_policy.json'][:12]}")
+    assert set(policy["model_version"]) == {version} == {record["online"]["model_version"]}
+    weekly = record["monitoring"]["weekly"]  # the candidate serves the monitoring weeks only after "advance"
+    assert weekly["model_version"] == (version if weekly["serving_policy"] == "Candidate" else "incumbent rule")
+    assert manifest["policy_model"] == candidate["model"] and manifest["policy_reference"] == "candidate_policy.json"
+    from app.agents.report_fmt import label
+
+    gate = next(g for g in record["promotion_gates"] if g["gate"].startswith("2."))
+    assert gate["evidence"] == "Not evaluated" or label(candidate["model"]) in gate["evidence"]
 
 
 @pytest.mark.parametrize("provider,host,endpoint,key", [
@@ -314,9 +331,28 @@ def test_explainer_answers_from_earlier_rounds_without_a_selected_run(tmp_path, 
     write_json(folder / "manifest.json", {"experiment_id": EXPERIMENT, "release_id": "past-001",
                                          "artifacts": {"round.json": digest(folder / "round.json")}})
     remember(folder, tmp_path)
-    result = explain(tmp_path, "What was the online decision?")
+    result = explain(tmp_path, "What was the online decision?", engine="legacy")
     assert result["citations"] == [f"{EXPERIMENT}/results/past-001/round.json#decision"]
     assert "Online decision: hold" in result["answer"]
+
+
+def test_graph_explainer_defaults_to_the_newest_run_of_a_registered_experiment(tmp_path, monkeypatch):
+    """The graph engine needs the experiment registered (plan/plan.yaml); it then answers from its newest run."""
+    from app.agents import explain as explain_module
+    from app.core.config import get_settings
+
+    monkeypatch.setattr(explain_module, "get_settings", lambda: {**get_settings(), "llm": {"plugins": []}})
+    monkeypatch.setenv("UPLIFT_LLM_PROVIDER", "deterministic")
+    root = experiments_copy(tmp_path / "experiments")
+    folder = release_folder(root, EXPERIMENT, "past-001")
+    folder.mkdir(parents=True)
+    write_json(folder / "round.json", {"experiment_id": EXPERIMENT, "release_id": "past-001", "simulation": True,
+                                       "primary": "Order rate", "decision": "hold", "read_at": DATE.isoformat()})
+    write_json(folder / "manifest.json", {"experiment_id": EXPERIMENT, "release_id": "past-001",
+                                         "artifacts": {"round.json": digest(folder / "round.json")}})
+    result = explain(root, "What was the online decision?", engine="graph")
+    assert result["citations"][0] == f"{EXPERIMENT}/results/past-001/round.json#decision"
+    assert "`past-001`" in result["answer"] and "Online decision: hold" in result["answer"]
 
 
 def test_release_pointer_promotes_then_rolls_back_verified_bundles(tmp_path):
@@ -372,11 +408,52 @@ def test_fastapi_round_and_preview(release, monkeypatch):
         reset_settings()
 
 
+def test_scoring_serves_the_frozen_candidate_and_checks_its_file(release, tmp_path):
+    import shutil
+
+    from app.agents.ml_workflow import score_release
+
+    record = json.loads((release / "round.json").read_text(encoding="utf-8"))
+    snapshot = pd.read_parquet(data_folder(release) / "online_snapshot.parquet").head(50)
+    rows = json.loads(snapshot.to_json(orient="records", date_format="iso"))
+    cutoff = pd.Timestamp(rows[0]["available_time"])
+    scored = score_release(release, rows, cutoff)
+    assert scored["model"] == record["candidate_policy"]["model"]
+    assert scored["version"] == record["online"]["model_version"]
+    root = tmp_path / "experiments"
+    shutil.copytree(release.parent.parent, root / EXPERIMENT)
+    folder = release_folder(root, EXPERIMENT, release.name)
+    policy = folder / "candidate_policy.json"
+    policy.write_text(policy.read_text(encoding="utf-8") + " ", encoding="utf-8")  # any change breaks its hash
+    with pytest.raises(ValueError, match="Invalid artifact"):
+        score_release(folder, rows, cutoff)
+    policy.unlink()
+    with pytest.raises((ValueError, FileNotFoundError)):
+        score_release(folder, rows, cutoff)
+
+
 
 
 def _page_text(test) -> str:
     html = " ".join(element.proto.body for element in test.get("html"))
     return " ".join([html, *(str(m.value) for m in test.metric), *(m.value for m in test.markdown)])
+
+
+def test_library_card_outcomes_come_only_from_a_recorded_online_test():
+    from app.ui.runs import key_outcomes
+
+    # No run, or a run without an online test result: the card shows no result bullets.
+    assert key_outcomes(None) is None
+    assert key_outcomes({"online": {}}) is None
+    effect = lambda value: {"effect": value, "lower": value - 0.01, "upper": value + 0.01}  # noqa: E731
+    record = {"online": {"design": {"coverage_cap": 0.2}, "versus_holdout": {
+        "Incumbent": {"outcome": effect(0.004)}, "Candidate": {"outcome": effect(0.006)}}}}
+    results = key_outcomes(record)
+    assert results["coverage"] == 0.2 and results["baseline"]["effect"] == 0.004
+    assert results["relative"] == pytest.approx(0.5)
+    # A relative change against a baseline lift at or below zero is not reported.
+    record["online"]["versus_holdout"]["Incumbent"]["outcome"] = effect(-0.002)
+    assert key_outcomes(record)["relative"] is None
 
 
 def test_streamlit_renders_every_stage_and_the_airflow_page(release, monkeypatch):
@@ -398,6 +475,10 @@ def test_streamlit_renders_every_stage_and_the_airflow_page(release, monkeypatch
                 assert "Treatment definition" in _page_text(test)
             if stage == "3":
                 assert "proceed to stage 4" in _page_text(test)
+        test = AppTest.from_file(str(app_path))
+        test.run(timeout=60)  # the Library: one card per experiment
+        assert not test.exception
+        assert "Promotion and retention" in _page_text(test) and "Key outcomes" in _page_text(test)
         test = AppTest.from_file(str(app_path))
         test.query_params.update(page="airflow")
         test.run(timeout=60)
@@ -487,7 +568,7 @@ def test_round_records_every_stage_report(release, spec):
     assert abs(models["constant"]["qini"]) < 1e-12  # tied scores rank nobody first
     _check_evaluation(record["evaluation"], spec)
     assert len(record["promotion_gates"]) == 7
-    _check_policy(record, spec)
+    _check_policy(record, spec, release)
     weekly = record["monitoring"]["weekly"]
     assert len(weekly["weeks"]) == spec.monitoring_weeks
     assert {"data", "treatment", "effect", "policy"} <= set(weekly["weeks"][0])
@@ -501,7 +582,7 @@ def test_round_records_every_stage_report(release, spec):
     assert {"manifest", "parent", "rollback"} <= set(record["stages"]["Record"])
 
 
-def _check_policy(record: dict, spec) -> None:
+def _check_policy(record: dict, spec, release: Path) -> None:
     """Stages 6 and 7: N users, cross-fitted train users, k* per model and arm, and the budget solutions."""
     policy, budget = record["stages"]["Policy"], record["stages"]["Budget optimize"]
     people = policy["population"]
@@ -531,11 +612,25 @@ def _check_policy(record: dict, spec) -> None:
             assert plan["reserved"] <= budget["budget"] + 1e-6 and plan["users_with_coupon"] <= plan["cap"]
             assert sum(plan["actions"].values()) == people["users"]
         assert item["full"]["cap"] == people["users"]
+        for scenario in ("full", "top_k"):
+            # The test view: the rule as it ships, on the held-out test users alone.
+            plan, tested = item[scenario], item[scenario]["test_plan"]
+            n_test = tested["eligible"]
+            share = 1.0 if scenario == "full" else plan["cap"] / people["users"]
+            assert tested["cap"] == int(np.floor(share * n_test + 1e-9))
+            assert tested["users_with_coupon"] <= tested["cap"] and sum(tested["actions"].values()) == n_test
+            assert tested["reserved_cost"] <= spec.budget_per_user * n_test + 1e-6
     assert set(budget["chosen"]) == {"full", "top_k"} and budget["recommended"] in budget["chosen"]
-    # A plan that gives no one a coupon (K = 0) is never the chosen model, unless every plan gives none.
+    # A plan whose shipped rule gives no test user a coupon is never the chosen model, unless every plan gives none.
     for scenario, model in budget["chosen"].items():
-        assert budget["models"][model][scenario]["users_with_coupon"] > 0 or not any(
-            item[scenario]["users_with_coupon"] for item in budget["models"].values())
+        assert budget["models"][model][scenario]["test_plan"]["users_with_coupon"] > 0 or not any(
+            item[scenario]["test_plan"]["users_with_coupon"] for item in budget["models"].values())
+    # Stage 7 values the policy that ships: the recommended plan's value is the frozen candidate's offline value.
+    recommended = budget["models"][budget["chosen"][budget["recommended"]]][budget["recommended"]]
+    assert recommended["observed"]["net_value"]["estimate"] == pytest.approx(
+        record["offline_policy"]["candidate_profit"]["estimate"], abs=1e-9)
+    shipped = pd.read_parquet(release / "heldout_policy_actions.parquet")["candidate"]
+    assert {spec.actions[a].name: int((shipped == a).sum()) for a in range(len(spec.actions))} ==         recommended["test_plan"]["actions"]
     assert budget["shown_model"] == budget["chosen"]["top_k"]
     if budget["exact_top_k"].get("status") == "ok":
         assert budget["exact_top_k"]["net_value"] >= budget["exact_top_k"]["greedy_net_value"] - 1e-6
@@ -720,13 +815,24 @@ STAGE_PAGES = {
                                "Model comparison", "Tab: 2 Optimization problem"], set()),
     "08_online_test.md": (["Tab: 1 Test and outcomes", "1 · Treatment", "2 · Candidate policy under test",
                            "3 · Outcome windows", "4 · Outcome over time", "Tab: 2 Cannibalization and interference",
-                           "1 · Cannibalization check", "2 · Interference check"],
-                          {"outcome_timeline", "weekly_guardrails"}),
-    "09_monitor.md": (["Tab: Data", "Tab: Treatment", "Tab: Effect", "Tab: Policy", "Tab: Alert log",
-                       "Tab: Promotion gate"],
-                      {"data_trend", "effect_trend", "policy_trend", "treatment_trend"}),
-    "10_record.md": (["Stored files", "Refreshed user snapshot", "Prior coupon deliveries",
-                      "Summary statistics of the new snapshot"], {"prior_deliveries"}),
+                           "1 · Cannibalization check", "2 · Interference check", "Tab: 3 Context and treatment history",
+                           "1 · Context-aware treatment", "2 · Controlling for treatment history",
+                           "Tab: 4 Against the prediction baseline", "1 · What is compared", "2 · Outcome by outcome"],
+                          {"outcome_timeline", "weekly_guardrails", "baseline_lifts"}),
+    "09_monitor.md": (["What is monitored, and what it is compared with", "Tab: Data", "1 · Feature distribution check",
+                       "2 · Label maturity check", "Tab: Treatment", "1 · Propensity distribution check",
+                       "2 · Overlap check", "Tab: Effect", "1 · Overall check, per coupon arm",
+                       "2 · Segment check, within each arm", "Tab: Policy", "1 · Target variables",
+                       "2 · Segment check: coupon mix per stratum", "3 · Overlap check for new users",
+                       "Tab: Out-of-distribution response", "Tab: Alert log and promotion gate", "Alert log",
+                       "Promotion gate"],
+                      {"feature_psi", "coupon_mix", "propensity_overlap", "arm_effects", "segment_changes",
+                       "target_variables"}),
+    "10_record.md": (["Tab: 1 Stage summary", *(f"{n} · {s}" for n, s in enumerate(
+                          ("ETL", "Treatment", "Data diagnose", "Estimate", "Evaluate", "Policy", "Budget optimize",
+                           "Online test", "Monitor"), start=1)),
+                      "Tab: 2 Round record", "Round identity", "Dates (UTC)", "Versions", "Key settings (from the plan)",
+                      "Files to download"], set()),
 }
 
 
@@ -748,6 +854,7 @@ def test_stage_reports_hold_every_section_and_figure_of_the_web_page(release):
 
 def test_stage_report_files_are_all_in_the_manifest(release):
     from app.agents.report import REPORT_FORMAT, STAGE_FILES
+    from app.agents.report_bundles import BUNDLES, members
     from app.agents.report_format import parse
 
     manifest = verify(release)
@@ -763,17 +870,15 @@ def test_stage_report_files_are_all_in_the_manifest(release):
             if block.kind == "more_rows":
                 assert block.items[0] in manifest["artifacts"]
             if block.kind == "download":
-                assert block.items[0].rsplit("/", 1)[-1] in {**manifest["artifacts"], **manifest["data"]}
-    # The Record report lists every other file with its hash: all files except itself and the manifest.
-    table = next(b for b in parse((release / "10_record.md").read_text(encoding="utf-8")).all_blocks()
-                 if b.kind == "table" and b.rows[0][:2] == ["File", "Kind"])
-    listed = {row[0]: row[3] for row in table.rows[1:]}
-    full = (release / "10_record.stored_files.csv").read_text(encoding="utf-8").splitlines()[1:]
-    listed.update({line.split(",")[0]: line.split(",")[3] for line in full})
-    expected = {**{n: s for n, s in manifest["artifacts"].items() if not n.startswith("10_record.")},
-                **manifest["data"]}
-    assert set(listed) == set(expected)
-    assert all(listed[n] == expected[n][:16] + "…" for n in listed)
+                assert block.items[0].rsplit("/", 1)[-1] in {**manifest["artifacts"], **manifest["data"],
+                                                               **BUNDLES, "manifest.json": ""}
+    # The Record report offers the release files and five zips; every zip holds at least one file of the manifest.
+    record = parse((release / "10_record.md").read_text(encoding="utf-8"))
+    targets = {b.items[0] for b in record.all_blocks() if b.kind == "download"}
+    assert {"round.json", "manifest.json", "model.joblib", "candidate_policy.json"} <= targets
+    for bundle in BUNDLES:
+        assert bundle in targets and members(bundle, manifest["artifacts"], manifest["data"]), bundle
+    assert len(members("stage_reports.zip", manifest["artifacts"], manifest["data"])) == len(STAGE_FILES)
 
 
 def test_stage_reports_are_byte_stable(release):

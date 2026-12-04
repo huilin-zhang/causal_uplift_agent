@@ -7,7 +7,8 @@ Airflow, and builds the run history from the release folders that the DAG task w
 from __future__ import annotations
 
 import ast
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
+from html import escape
 from pathlib import Path
 
 import altair as alt
@@ -17,8 +18,19 @@ import streamlit as st
 from app.core.config import ROOT
 
 DAG_FILE = ROOT / "infra" / "airflow" / "dags" / "uplift_round.py"
-STAGES = ("Treatment", "Data diagnose", "Estimate", "Evaluate", "Policy", "Budget optimize", "Online test",
-          "Monitor", "Record")  # the steps build_round runs; prepare_data runs the ETL step
+# The steps of one round in the order run_round runs them, grouped as in the README workflow diagram.
+PHASES = (
+    ("Data", "data", ("ETL", "Treatment", "Data Diagnose")),
+    ("Model", "model", ("Estimate", "Evaluate")),
+    ("Decide", "decide", ("Policy", "Budget Optimize")),
+    ("Deploy", "deploy", ("Online Test", "Record", "Monitor")),
+)
+# What each DAG task does, shown under its box.
+TASK_NOTES = {
+    "prepare_data": "Runs ETL and writes the staged data",
+    "build_round": "Runs the other nine steps and writes the release folder",
+    "review_round": "Verifies the round; fails if it needs investigation",
+}
 TRIGGERS = {"weekly": "Scheduled (Airflow)", "ui": "Manual (web app)", "demo": "Manual (CLI / Docker)",
             "ci": "CI test"}
 
@@ -48,16 +60,29 @@ def parse_dag(path: str, mtime: float) -> dict:
     return info
 
 
-def next_run(cron: str, now: datetime) -> datetime | None:
-    """Next fire time for a 'minute hour * * weekday' cron, the only form this DAG uses."""
-    try:
-        minute, hour, _, _, weekday = cron.split()
-        target = (int(weekday) - 1) % 7  # cron Monday = 1; Python Monday = 0
-        candidate = now.replace(hour=int(hour), minute=int(minute), second=0, microsecond=0)
-        candidate += timedelta(days=(target - candidate.weekday()) % 7)
-        return candidate if candidate > now else candidate + timedelta(days=7)
-    except ValueError:
-        return None
+def task_chain(dag: dict) -> list[str]:
+    """DAG task IDs in run order, following the parsed dependencies."""
+    tasks = [task["task_id"] for task in dag["tasks"]]
+    after = dict(dag["edges"])
+    targets = {b for _, b in dag["edges"]}
+    chain = [task for task in tasks if task not in targets][:1]
+    while chain and after.get(chain[-1]) and after[chain[-1]] not in chain:
+        chain.append(after[chain[-1]])
+    return chain + [task for task in tasks if task not in chain]
+
+
+def task_graph(dag: dict) -> str:
+    """The three Airflow tasks in a row, then the ten steps of a round in four phase groups."""
+    tasks = "".join(f'<li><b>{escape(name)}</b><span>{escape(TASK_NOTES.get(name, ""))}</span></li>'
+                    for name in task_chain(dag))
+    phases = "".join(
+        f'<section class="phase-box phase-{key}" aria-label="{i} · {name}"><h4>{i} · {name}</h4><ol>'
+        + "".join(f"<li>{escape(step)}</li>" for step in steps) + "</ol></section>"
+        for i, (name, key, steps) in enumerate(PHASES, 1)
+    )
+    return (f'<div class="dag-graph"><ol class="dag-tasks" aria-label="Airflow tasks in run order">{tasks}</ol>'
+            '<p class="dag-caption">Steps of one round. prepare_data runs ETL; build_round runs the rest.</p>'
+            f'<div class="dag-phases">{phases}</div></div>')
 
 
 def describe_cron(cron: str) -> str:
@@ -77,13 +102,15 @@ def render(runs: list) -> None:
         st.warning("The DAG file is missing.")
         return
     dag = parse_dag(str(DAG_FILE), DAG_FILE.stat().st_mtime)
-    now = datetime.now(UTC)
-    upcoming = next_run(dag.get("schedule", ""), now)
     cols = st.columns(4)
     cols[0].metric("DAG", dag.get("dag_id", "—"))
-    cols[1].metric("Schedule", describe_cron(dag.get("schedule", "")))
-    cols[2].metric("Next run (UTC)", upcoming.strftime("%Y-%m-%d %H:%M") if upcoming else "—")
+    # The DAG file is ready but not deployed, so nothing fires on the cron yet.
+    cols[1].metric("Schedule", "Pending")
+    cols[2].metric("Next run (UTC)", "Pending")
     cols[3].metric("Rounds on disk", len([r for r in runs if r.folder]))
+    planned = describe_cron(dag.get("schedule", ""))
+    st.html('<p class="stage-note">The DAG is not deployed to an Airflow server yet, so no run is scheduled. '
+            f'Once it is deployed, it runs {escape(planned[:1].lower() + planned[1:])}.</p>')
     defaults = dag.get("default_args", {})
     st.dataframe(pd.DataFrame([
         {"Setting": "Cron", "Value": dag.get("schedule")}, {"Setting": "Start date", "Value": str(dag.get("start_date"))},
@@ -96,24 +123,9 @@ def render(runs: list) -> None:
 
     st.html('<h3 class="h3 stage-section">Task graph</h3><p class="stage-note">prepare_data runs the ETL step: it generates the simulated '
             'user snapshots and stages them. build_round runs the other nine steps through run_round on the staged data '
-            'and writes an immutable release folder. review_round verifies the hashes, stores the round in the Explain '
-            'round memory, and fails the DAG run when the round needs investigation.</p>')
-    stage_nodes = " -> ".join(f'"{s}"' for s in STAGES)
-    edges = "\n".join(f'"{a}" -> "{b}" [penwidth=2];' for a, b in dag["edges"])
-    st.graphviz_chart(f"""
-        digraph {{
-          rankdir=LR; node [shape=box, style="rounded,filled", fillcolor="#eef2fd", color="#2350D8",
-                            fontname="Helvetica", fontsize=11];
-          subgraph cluster_build {{ label="build_round: app.agents.ml_workflow.run_round"; color="#8A93A3";
-            fontname="Helvetica"; fontsize=11; node [fillcolor="#ffffff", color="#8A93A3"]; {stage_nodes}; }}
-          "build_round"; "review_round"; "MLflow registry" [shape=cylinder, fillcolor="#f6f7f9"];
-          "Release folder" [shape=folder, fillcolor="#f6f7f9"]; "Staged data" [shape=folder, fillcolor="#f6f7f9"];
-          "prepare_data" -> "Staged data" [style=dashed]; "Staged data" -> "build_round" [style=dashed];
-          {edges}
-          "build_round" -> "Treatment" [style=dashed, arrowhead=none];
-          "Record" -> "Release folder" [style=dashed]; "build_round" -> "MLflow registry" [style=dashed,
-            label="UPLIFT_REGISTER_MLFLOW=1", fontsize=9];
-        }}""", width="stretch")
+            'and writes an immutable release folder; with UPLIFT_REGISTER_MLFLOW=1 it also registers the model in '
+            'MLflow. review_round verifies the hashes, stores the round in the Explain round memory, and fails the DAG '
+            'run when the round needs investigation.</p>' + task_graph(dag))
 
     st.html('<h3 class="h3 stage-section">Run history</h3><p class="stage-note">One row per release folder. '
             'Scheduled runs are named weekly-&lt;logical date&gt;. A run whose round needs investigation shows '

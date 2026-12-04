@@ -16,7 +16,6 @@ STAGES = (
     "ETL", "Treatment", "Data Diagnose", "Estimate", "Evaluate", "Policy",
     "Budget Optimize", "Online Test", "Monitor", "Record",
 )
-SHORT_STAGES = STAGES
 PHASES = ("Data", "Data", "Data", "Model", "Model", "Decide", "Decide", "Deploy", "Deploy", "Deploy")
 RECORD_STAGES = ("ETL", "Treatment", "Data diagnose", "Estimate", "Evaluate", "Policy", "Budget optimize",
                  "Online test", "Monitor", "Record")
@@ -114,6 +113,12 @@ def library_runs(store: Store, experiments: Path) -> list[Run]:
                 code=key, plan_version=spec.plan_version, arms=" · ".join(a.name for a in spec.actions),
                 metadata=metadata, plan_path=_plan_shown(spec), report_note="The registered plan is ready to run.",
             ))
+    # Proposed experiment: no plan, data or run yet. Listed so the Library shows it as pending.
+    runs.append(Run(
+        "auto_loan_rate_discount", "Auto loan rate discount",
+        "Interest rate discount on an auto loan vs the standard rate", "Planning", ("idle",) * len(STAGES),
+        code="auto_loan_rate_discount", metadata=(("Outcome", "Loan default rate"), ("Data", "Not yet chosen")),
+    ))
     nsw = experiments / "nsw_job_training" / "01_experiment_plan.md"  # documents only; no plan.yaml yet
     if nsw.is_file():
         runs.append(Run(
@@ -122,6 +127,27 @@ def library_runs(store: Store, experiments: Path) -> list[Run]:
             metadata=(("Outcome", "1978 earnings (re78, US$)"), ("Data", "Historical randomized trial")),
         ))
     return runs
+
+
+def key_outcomes(record: dict | None) -> dict | None:
+    """Headline results of a recorded round's online test, or None when the round has no online result.
+
+    The baseline (incumbent) and uplift (candidate) policies are each compared with the same long-term
+    no-coupon holdout on the primary outcome, so both lifts come from one comparison.
+    """
+    online = (record or {}).get("online") or {}
+    try:
+        baseline = online["versus_holdout"]["Incumbent"]["outcome"]
+        uplift = online["versus_holdout"]["Candidate"]["outcome"]
+        coverage = online["design"]["coverage_cap"]
+    except (KeyError, TypeError):
+        return None
+    base = baseline["effect"]
+    return {
+        "baseline": baseline, "uplift": uplift, "coverage": coverage,
+        # A relative change is only meaningful against a positive baseline lift.
+        "relative": (uplift["effect"] - base) / base if base > 0 else None,
+    }
 
 
 def save_plan(store: Store, run_id: str, plan: dict, freeze: bool) -> None:
